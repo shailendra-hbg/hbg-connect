@@ -1,5 +1,5 @@
             <footer class="main-footer text-center">
-                <p class="m-0">Copyright &copy; 2025 <a target="_blank" href="https://hbgknowledge.com/"> HBG Connect </a>. All rights reserved. </p>
+                <p class="m-0">Copyright &copy; <?php echo date("Y"); ?> <a target="_blank" href="https://hbgknowledge.com/"> HBG Connect </a>. All rights reserved. </p>
             </footer>
         </div>
 

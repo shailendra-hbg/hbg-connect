@@ -18,7 +18,7 @@
 				<div class="header_login_inr d-flex justify-content-between align-items-center">
 					<div class="logo">
 						<a href="#.">
-							<img src="./dist/img/logo.png" alt="HBG Pulse" width="200">
+							<img src="./dist/img/logo.png" alt="HBG Connect" width="200">
 						</a>
 					</div>
 					<div class="header_login_right">

@@ -18,7 +18,7 @@
 				<div class="header_login_inr d-flex justify-content-between align-items-center">
 					<div class="logo">
 						<a href="#.">
-							<img src="./dist/img/logo.png" alt="HBG Pulse" width="200">
+							<img src="./dist/img/logo.png" alt="HBG Connect" width="200">
 						</a>
 					</div>
 					<div class="header_login_right">
@@ -89,7 +89,7 @@
 								<div class="row">
 									<div class="col-md-12 col-sm-12 col-xs-12 mb-3">
 										<h5 class="text-white">Create your password</h5>
-										<p class="text-light">Set a password for your HBG Pulse account.</p>
+										<p class="text-light">Set a password for your HBG Connect account.</p>
 									</div>
 									<div class="col-md-12 col-sm-12 col-xs-12">
 										<div class="form-group has-feedback">

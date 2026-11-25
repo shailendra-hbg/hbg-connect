@@ -23,7 +23,7 @@
                         <button id="exportQuality" class="btn btn-light-custom btn-sm mr-2">
                             <i class="fas fa-download"></i> Export
                         </button>
-                        <a href="suspicious-activity.html" class="btn btn-primary border-radius btn-sm">
+                        <a href="suspicious-activity.php" class="btn btn-primary border-radius btn-sm">
                             <i class="fas fa-user-secret"></i> Review Queue
                         </a>
                     </div>
@@ -171,7 +171,7 @@
                                 <div class="chart-title">Recent High-Risk Events</div>
                                 <div class="chart-sub" id="eventSub"></div>
                             </div>
-                            <a href="suspicious-activity.html" class="btn btn-light-custom btn-sm">View all</a>
+                            <a href="suspicious-activity.php" class="btn btn-light-custom btn-sm">View all</a>
                         </div>
                         <ul class="event-list" id="eventList"></ul>
                     </div>
@@ -422,7 +422,7 @@
                             (s.action === 'Suspended' ? '<button type="button" class="dropdown-item js-action" data-act="Normal"><i class="fas fa-play"></i> Reinstate Supplier</button>' : '<button type="button" class="dropdown-item text-danger js-action" data-act="Suspended"><i class="fas fa-ban"></i> Suspend Supplier</button>') +
                             '<button type="button" class="dropdown-item js-action" data-act="Escalated"><i class="fas fa-flag"></i> Escalate for Review</button>' +
                             '<div class="dropdown-divider"></div>' +
-                            '<a class="dropdown-item" href="suspicious-activity.html?supplier=' + d + '"><i class="fas fa-user-secret"></i> Quality Events</a>' +
+                            '<a class="dropdown-item" href="suspicious-activity.php?supplier=' + d + '"><i class="fas fa-user-secret"></i> Quality Events</a>' +
                             '<a class="dropdown-item" href="../supplier/supplier-details.php?id=' + d + '"><img src="<?php echo $base_url; ?>dist/img/eye.png" alt="View Icon" class="mr-2" width="12"> Supplier Details</a></div></div>'; } }
                 ],
                 dom: 'rt',

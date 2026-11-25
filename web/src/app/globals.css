@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+/* Theme taken from the original HBG Connect UI (dist/css/custom.css). */
+:root {
+  --background: #eef1f4;          /* content-wrapper: rgb(234 237 241 / 80%) */
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --foreground: #545454;          /* --text_color */
+  --heading: #202654;             /* --theme_color */
+  --muted: #8a8d94;
+  --border: #e4e6eb;
+  --input: #dfe2e8;
+  --primary: #202654;             /* --theme_color */
+  --primary-hover: #161b40;
+  --primary-soft: #eceef5;
+  --gold: #e3b10e;                /* --yellow */
+  --gold-bright: #f5c518;
+  --gold-soft: #fff6d6;
+  --focus: #49ae9c;               /* --dark_green */
+  --success: #149557;
+  --success-soft: #e6f8ef;
+  --warning: #ad7300;
+  --warning-soft: #fff3d9;
+  --danger: #c83243;
+  --danger-soft: #ffeaed;
+  --info: #176dc5;
+  --info-soft: #e8f3ff;
+  --purple: #7655df;
+  --purple-soft: #f1edff;
+  --table-head: rgb(32 38 84 / 85%);
+  --table-text: #505970;
+  --sidebar: #30365f;             /* rgb(32 38 84 / 90%) over the page */
+  --sidebar-fg: #efefef;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-foreground: var(--foreground);
+  --color-heading: var(--heading);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-gold: var(--gold);
+  --color-gold-bright: var(--gold-bright);
+  --color-gold-soft: var(--gold-soft);
+  --color-focus: var(--focus);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-purple: var(--purple);
+  --color-purple-soft: var(--purple-soft);
+  --color-table-head: var(--table-head);
+  --color-table-text: var(--table-text);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shadow-card: 0 4px 10px rgba(0, 0, 0, 0.06);
+  --shadow-btn: 0 10px 30px -8px rgba(32, 38, 84, 0.6);
+  /* Bootstrap 4 breakpoints, so layouts switch at the same widths as the original.
+     In rem like Tailwind's own (md = 48rem), otherwise the media queries are emitted out of order. */
+  --breakpoint-sm: 36rem;   /* 576px */
+  --breakpoint-lg: 62rem;   /* 992px */
+  --breakpoint-xl: 75rem;   /* 1200px */
+}
+
+body {
+  background: #fff;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Sidebar: AdminLTE .main-sidebar + custom.css overrides ---------- */
+.hbg-sidebar {
+  width: 250px;
+  background-color: rgb(32 38 84 / 90%);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, .25), 0 10px 10px rgba(0, 0, 0, .22);
+  transition: margin-left .3s ease-in-out, width .3s ease-in-out;
+}
+.hbg-nav-link {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 10px 12px 8px;
+  border-left: 4px solid transparent;
+  border-radius: 8px;
+  color: #efefef;
+  font-size: 12px;
+  white-space: nowrap;
+  text-align: left;
+}
+.hbg-nav-link.is-sub { padding: 10px 15px 8px; }
+.hbg-nav-link:hover,
+.hbg-nav-link[data-active="true"] {
+  border-left-color: var(--gold);
+  background: linear-gradient(180deg, rgb(255 255 255 / 10%), rgb(255 255 255 / 30%));
+  color: #fff;
+}
+.hbg-nav-link .nav-icon { display: inline-block; width: 1rem; margin-right: .2rem; vertical-align: middle; filter: brightness(0) invert(1); }
+.hbg-nav-link .nav-text {
+  display: inline-block;
+  margin: 0 0 0 3px;
+  font-size: 13px;
+  line-height: 19.5px;
+  vertical-align: middle;
+  transition: margin-left .3s linear, opacity .3s ease, visibility .3s ease;
+}
+.hbg-nav-link .nav-angle { position: absolute; top: 13px; right: 16px; font-size: 13px; transition: transform .3s ease-in-out; }
+.hbg-nav-link[aria-expanded="true"] .nav-angle { transform: rotate(-90deg); }
+.hbg-nav-link .fa-angle-right { padding-right: 6px; font-size: 16px; vertical-align: middle; }
+/* treeview slide (jQuery slideDown/slideUp, 300ms) */
+.hbg-tree { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease-in-out; }
+.hbg-tree[data-open="true"] { grid-template-rows: 1fr; }
+.hbg-tree > ul { overflow: hidden; }
+
+/* sidebar-mini + sidebar-collapse: icon rail that opens again on hover */
+@media (min-width: 992px) {
+  .hbg-sidebar[data-mini="true"]:not(:hover) { width: 4.6rem; }
+  .hbg-sidebar[data-mini="true"]:not(:hover) .hbg-nav-link { width: calc(4.6rem - 1rem); overflow: hidden; }
+  .hbg-sidebar[data-mini="true"]:not(:hover) .nav-text { width: 0; margin-left: -10px; opacity: 0; visibility: hidden; }
+  .hbg-sidebar[data-mini="true"]:not(:hover) .nav-angle,
+  .hbg-sidebar[data-mini="true"]:not(:hover) .hbg-tree { display: none; }
+  .hbg-sidebar[data-mini="true"] .brand-link { padding: 8px 6px; }
+}
+
+/* Bootstrap .custom-select: own double-arrow instead of the browser's */
+select.custom-select {
+  appearance: none;
+  padding: 6px 28px 6px 12px;
+  background: #fff url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 5'%3E%3Cpath fill='%23343a40' d='M2 0L0 2h4zm0 5L0 3h4z'/%3E%3C/svg%3E") no-repeat right .75rem center / 8px 10px;
+  color: #495057;
+}
+
+/* ---------- Tables: custom.css .table / .custom-table / .dashboard-table ---------- */
+.hbg-table { width: 100%; margin: 0; border-collapse: collapse; text-align: left; white-space: nowrap; }
+.hbg-table th, .hbg-table td { font-size: 11px; line-height: 1.5; vertical-align: middle; }
+
+.hbg-table.t-custom thead th { padding: 8px 13px; border-bottom: 1px solid #e6ebf1; background: #f8fbfe; color: #747e94; font-weight: 700; }
+.hbg-table.t-custom tbody td { padding: 6px 13px; border-top: 1px solid #edf1f5; color: #505970; }
+.hbg-table.t-custom tbody tr:first-child td { border-top: 0; }
+
+.hbg-table.t-navy thead th { padding: 10px; background: rgb(32 38 84 / 85%); color: #fff; font-weight: 600; }
+.hbg-table.t-navy tbody td { padding: 4px 8px; border-top: 1px solid #eef0f3; color: #505970; }
+
+.hbg-table.t-custom tbody tr:hover, .hbg-table.t-navy tbody tr:hover { background: #fafcfb; }
+
+.hbg-table.t-dashboard thead th { padding: 7px 8px; background: #f1f7fc; color: #214b76; font-weight: 700; }
+.hbg-table.t-dashboard tbody td { padding: 7px 8px; border-top: 1px solid #edf3f8; color: #476582; font-size: 11.5px; }
+.hbg-table.t-dashboard tbody tr:hover { background: #f8fbfe; }
+.hbg-table.t-dashboard a { color: var(--primary); font-weight: 600; }
+.hbg-table.t-dashboard a:hover { text-decoration: underline; }
+
+/* DataTables (bootstrap4) sort arrows: ▲▼ at the right of a sortable header */
+.hbg-table th[data-sortable] { position: relative; padding-right: 26px; cursor: pointer; }
+.hbg-table th[data-sortable]::before,
+.hbg-table th[data-sortable]::after { position: absolute; right: 10px; font-size: .8em; line-height: 9px; opacity: .125; }
+.hbg-table th[data-sortable]::before { bottom: 50%; content: "▲" / ""; }
+.hbg-table th[data-sortable]::after { top: 50%; content: "▼" / ""; }
+.hbg-table th[aria-sort="ascending"]::before,
+.hbg-table th[aria-sort="descending"]::after { opacity: .6; }
+.hbg-table td.dt-empty { text-align: center; }
+
+/* Bootstrap 4 .pagination as styled in custom.css */
+.dt-pagination { display: flex; flex-wrap: wrap; margin: 2px 0; }
+.dt-pagination .page-link {
+  position: relative; display: block; margin-left: -1px; padding: 8px 12px;
+  border: 1px solid #e1e3e7; background: #fff; color: var(--primary); font-size: 12px; line-height: 1.25;
+}
+.dt-pagination li:first-child .page-link { margin-left: 0; border-radius: 4px 0 0 4px; }
+.dt-pagination li:last-child .page-link { border-radius: 0 4px 4px 0; }
+.dt-pagination a.page-link:hover { z-index: 2; background: #e9ecef; }
+.dt-pagination .active .page-link { z-index: 3; border-color: var(--primary); background: var(--primary); color: #fff; }
+.dt-pagination .disabled .page-link { border-color: #dee2e6; color: #6c757d; pointer-events: none; }
+
+/* ---------- Auth pages: index.php / signup.php / forgotpassword.php (custom.css "login" block) ---------- */
+.auth-fx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.auth-fx > div {
+  position: absolute; inset: 0; opacity: .72;
+  background-image: linear-gradient(rgba(120,140,255,.20) 1px, transparent 1px), linear-gradient(90deg, rgba(120,140,255,.20) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(circle at 50% 45%, #010101 0%, transparent 78%);
+}
+.auth-card { width: 100%; max-width: 450px; padding: 40px; border-radius: 20px; background: rgb(255 255 255 / 10%); box-shadow: 0 0 30px rgb(0 0 0 / 10%); backdrop-filter: blur(3px); }
+.auth-title { margin-bottom: 40px; }
+.auth-title h2 { margin-bottom: .5rem; font-size: 2rem; font-weight: 600; line-height: 1.2; color: #fff; }
+.auth-title h2 span { display: block; padding-top: 12px; font-size: 14px; font-weight: 400; color: #fff; }
+.auth-group { position: relative; margin-bottom: 20px; }
+.auth-group input {
+  display: block; width: 100%; height: 52px; padding: 6px 22px 6px 50px;
+  border: 1px solid rgb(200 196 188); border-radius: 12px; background: #fff; color: #1c1c1c; font-size: 14px;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.075); transition: border-color .15s, box-shadow .15s;
+}
+.auth-group input::placeholder { color: #1c1c1c; }
+.auth-group input:focus { outline: 0; border-color: #49ae9c; box-shadow: 0 0 0 .15rem rgba(73,174,156,.15); }
+.auth-group .auth-icon { position: absolute; top: 16px; left: 27px; width: 16px; height: 19px; background: no-repeat 0 0 / 100%; }
+.auth-group .toggle-password { position: absolute; top: 50%; right: 15px; width: 1.25em; transform: translateY(-50%); text-align: center; cursor: pointer; color: #212529; }
+.auth-submit { margin-top: 20px; text-align: center; }
+.auth-submit button {
+  padding: 14px 52px; border: 0; border-radius: 30px; font-size: 16px; font-weight: 700; line-height: 1.5; color: #010101;
+  background: linear-gradient(180deg, #ffd84d, #d9a800); box-shadow: 0 10px 30px -8px rgba(245,197,24,.6), 0 0 0 rgba(245,197,24,.5);
+}
+.auth-submit button:disabled { opacity: .65; }
+.auth-link { color: rgba(255,255,255,.7); font-weight: 500; }
+.auth-link:hover { color: #e3b10e; }
+.otp-container { display: flex; justify-content: center; gap: 10px; margin: 20px 0; }
+.otp-input { width: 45px; height: 50px; border: 1px solid #ced4da; border-radius: 5px; background: #fff; color: #495057; text-align: center; font-size: 22px; font-weight: 600; outline: none; }
+.otp-input:focus { border-color: #f39c12; box-shadow: 0 0 0 2px rgba(243,156,18,.15); }
+
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: rgba(127,127,127,.35) transparent; }
+svg.lucide { display: inline-block; vertical-align: middle;width: 1.1em; height: 1.1em;}
+button{ cursor: pointer; }

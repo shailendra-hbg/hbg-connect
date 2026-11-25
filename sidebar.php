@@ -108,7 +108,7 @@
                         </li>
                         <li class="nav-item">
                             <a href="#" class="nav-link">
-                                <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/worklife.svg" alt="">
+                                <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/request.svg" alt="">
                                 <p>Projects <i class="fas fa-angle-left right "></i></p>
                             </a>
                             <ul class="nav nav-treeview">
@@ -336,35 +336,211 @@
                                         <p>Fraud Dashboard</p>
                                     </a>
                                 </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>quality/respondent-quality.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Respondent Quality</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>quality/duplicate-detection.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Duplicate Detection</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>quality/speeding-detection.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Speeding Detection</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>quality/suspicious-activity.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Suspicious Activity</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>quality/blocklist.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Blocklist</p>
+                                    </a>
+                                </li>
                             </ul>
                         </li>
                         <li class="nav-item">
                             <a href="#." class="nav-link">
                                 <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/attendance.svg" alt="">
-                                <p>Finance</p>
+                                <p>Finance <i class="fas fa-angle-left right "></i></p>
                             </a>
+                            <ul class="nav nav-treeview">
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>finance/finance-dashboard.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Finance Dashboard</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>finance/transactions.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Transactions</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>finance/supplier-payments.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Supplier Payments</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>finance/client-billing.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Client Billing</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>finance/invoices.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Invoices</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>finance/reconciliation.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Reconciliation</p>
+                                    </a>
+                                </li>
+                            </ul>
                         </li>
                         <li class="nav-item">
                             <a href="#" class="nav-link">
                                 <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/claim.svg" alt="">
-                                <p>Reports</p>
+                                <p>Reports <i class="fas fa-angle-left right "></i></p>
                             </a>
+                            <ul class="nav nav-treeview">
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>reports/project-reports.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Project Reports</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>reports/client-reports.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Client Reports</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>reports/supplier-reports.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Supplier Reports</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>reports/api-reports.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>API Reports</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>reports/finance-reports.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Finance Reports</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>reports/export-center.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Export Center</p>
+                                    </a>
+                                </li>
+                            </ul>
                         </li>
                         <li class="nav-item">
                             <a href="#" class="nav-link">
                                 <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/engage.svg" alt="">
-                                <p>Alerts & Exceptions</p>
+                                <p>Alerts & Exceptions <i class="fas fa-angle-left right "></i></p>
                             </a>
+                            <ul class="nav nav-treeview">
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>alerts/critical-alerts.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Critical Alerts</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>alerts/api-exceptions.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>API Exceptions</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>alerts/integration-failures.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Integration Failures</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>alerts/allocation-exceptions.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Allocation Exceptions</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>alerts/alert-history.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Alert History</p>
+                                    </a>
+                                </li>
+                            </ul>
                         </li>
                         <li class="nav-item">
                             <a href="#" class="nav-link">
                                 <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/attendance.svg" alt="">
-                                <p>Administrations</p>
+                                <p>Administrations <i class="fas fa-angle-left right "></i></p>
                             </a>
+                            <ul class="nav nav-treeview">
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>administration/users.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Users</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>administration/roles-permissions.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Roles & Permissions</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>administration/organizations.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Organizations</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>administration/api-settings.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>API Settings</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>administration/system-settings.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>System Settings</p>
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a href="<?php echo $base_url; ?>administration/audit-logs.php" class="nav-link">
+                                        <i class="fas fa-angle-right"></i>
+                                        <p>Audit Logs</p>
+                                    </a>
+                                </li>
+                            </ul>
                         </li>
                         <li class="nav-item">
-                            <a href="#" class="nav-link">
-                                <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/request.svg" alt="">
+                            <a href="<?php echo $base_url; ?>help/help-support.php" class="nav-link">
+                                <img class="nav-icon" src="<?php echo $base_url; ?>dist/img/question.png" alt=""> 
                                 <p>Help & Support</p>
                             </a>
                         </li>

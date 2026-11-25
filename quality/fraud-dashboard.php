@@ -25,7 +25,7 @@
                         <button id="exportFraud" class="btn btn-light-custom btn-sm mr-2">
                             <i class="fas fa-download"></i> Export
                         </button>
-                        <a href="blocklist.html" class="btn btn-primary border-radius btn-sm">
+                        <a href="blocklist.php" class="btn btn-primary border-radius btn-sm">
                             <i class="fas fa-ban"></i> Blocklist
                         </a>
                     </div>
@@ -532,7 +532,7 @@
                     return '<tr><td><div class="mono">' + esc(s.value) + '</div><span class="sub-value">' + s.type + ' · ' + LAYERS[s.layer].name + '</span></td><td>' + swatch(s.sup) + esc(SUPPLIERS[s.sup].name) + '</td>' +
                         '<td class="num">' + num(Math.max(1, Math.round(s.attempts * scale))) + '</td><td class="num"><span class="status-badge r-' + (s.risk >= 90 ? 'critical' : (s.risk >= 80 ? 'high' : 'medium')) + '">' + s.risk + '</span></td>' +
                         '<td><span class="status-badge ' + (s.status === 'Blocklisted' ? 'a-blocked' : 'a-warning') + '">' + s.status + '</span></td>' +
-                        '<td class="text-right">' + (s.status === 'Blocklisted' ? '<a href="blocklist.html" class="btn btn-light-custom btn-sm">View</a>' : '<button type="button" class="btn btn-light-custom btn-sm js-block" data-i="' + idx + '"><i class="fas fa-ban"></i> Block</button>') + '</td></tr>';
+                        '<td class="text-right">' + (s.status === 'Blocklisted' ? '<a href="blocklist.php" class="btn btn-light-custom btn-sm">View</a>' : '<button type="button" class="btn btn-light-custom btn-sm js-block" data-i="' + idx + '"><i class="fas fa-ban"></i> Block</button>') + '</td></tr>';
                 }).join('') : '<tr><td colspan="6" class="text-muted text-center">No risk sources for the selected filters.</td></tr>');
 
                 /* Partners */
