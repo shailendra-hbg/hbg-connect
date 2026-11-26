@@ -70,7 +70,7 @@ export function FilterBar({
       <div className={cn("mb-[15px] rounded-md bg-surface p-4 shadow-card", pending && "opacity-70")}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
           {search !== false && (
-            <div className="sm:col-span-2 lg:col-span-2 xl:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-1 xl:col-span-1">
               <Label htmlFor="filter-q">{searchLabel}</Label>
               {searchBox}
             </div>
@@ -97,7 +97,7 @@ export function FilterBar({
     <div className={cn("border-b border-[#eceef2] px-4 py-3.5", pending && "opacity-70")}>
       <div className="grid grid-cols-1 gap-x-[15px] gap-y-2 md:grid-cols-4 lg:grid-cols-12 lg:gap-y-2">
         {search !== false && (
-          <div className="flex md:col-span-4 lg:col-span-4">
+          <div className="flex md:col-span-3 lg:col-span-3">
             <Input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && update("q", q)} placeholder={search}
               aria-label={searchLabel} className="min-w-0 rounded-r-none" />
             <button type="button" onClick={() => update("q", q)} aria-label="Search"
@@ -107,11 +107,11 @@ export function FilterBar({
           </div>
         )}
         {filters.map((f) => <div key={f.name} className="lg:col-span-2">{select(f)}</div>)}
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-1">
           <button type="button" onClick={reset}
             className={resetTone === "primary"
               ? cn(buttonVariants(), "w-full [&_i]:pr-0")
-              : "block h-[35.6px] w-full rounded-[7px] border border-[#dce3eb] bg-white px-4 text-xs text-[#657087] hover:bg-[#f7f9fc] hover:text-primary"}>
+              : "inline-flex items-center justify-center whitespace-nowrap border-transparent text-xs font-normal leading-[18px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-65 [&_svg]:mr-[5px] [&_svg]:size-3.5 [&_svg]:shrink-0 rounded-[7px] border-0 bg-[linear-gradient(180deg,rgb(32_38_84/70%),var(--primary))] text-white shadow-[0_10px_30px_-8px_rgba(32,38,84,.6)] cursor-pointer px-4 py-2 w-full [&_i]:pr-0"}>
             <Icon name="fas fa-redo" className="mr-1" /> Reset
           </button>
         </div>

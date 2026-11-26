@@ -62,11 +62,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <StatCard label="Delivery Risk" value={risk} hint="Projects need attention" tone="warning" icon={<AlertTriangle />} />
       </StatGrid>
       <FilterBar variant="card" searchLabel="Search Project" search="Project ID, name, client..." filters={[
+        { name: "range", label: "Date Range", placeholder: "All Dates", options: RANGE_OPTIONS, dateRange: true },
         { name: "status", label: "Status", placeholder: "All Statuses", options: opts(PROJECT_STATUSES) },
         { name: "client", label: "Client", placeholder: "All Clients", options: clientOpts },
         { name: "country", label: "Country", placeholder: "All Countries", options: countries },
         { name: "source", label: "Source", placeholder: "All", options: opts(SOURCES).map((o) => ({ ...o, label: o.value === "api" ? "API" : "Manual" })) },
-        { name: "range", label: "Date Range", placeholder: "All Dates", options: RANGE_OPTIONS, dateRange: true },
       ]} />
       <Card>
         <CardHeader icon={<List />} title="Project Directory" description="Project lifecycle, survey delivery and commercial overview" actions={<Badge tone="info">{total} projects</Badge>} />

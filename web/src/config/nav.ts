@@ -139,3 +139,20 @@ export const NAV: NavGroup[] = [
   },
   { label: "Help & Support", icon: "/icons/question.png", module: "dashboard", href: "/help" },
 ];
+
+/** the catalog permission(s) a sidebar item needs (any of them); items not listed only need read on their module */
+export const NAV_PERMS: Record<string, string | string[]> = {
+  "/clients/new": "Client.Create", "/clients/credentials": "API.Credential.View",
+  "/suppliers/new": "Supplier.Create", "/suppliers/api-configuration": "Supplier.Configure",
+  "/projects/new": "Project.Create", "/projects/configuration": "Project.Edit", "/projects/allocation": ["Routing.View", "Project.Edit"],
+  "/surveys/new": "Survey.Create", "/surveys/configuration": "Survey.Edit", "/surveys/quotas": "Quota.View", "/surveys/eligibility": ["Survey.Edit", "Routing.View"],
+  "/integrations": "API.Integration.View", "/integrations/health": "API.Integration.View", "/integrations/webhooks": "API.Integration.View",
+  "/integrations/new": "API.Integration.Create", "/integrations/activity": "API.Logs.View", "/integrations/errors": "API.Logs.View", "/integrations/latency": "API.Logs.View",
+  "/integrations/authentication": "API.Credential.View", "/integrations/mapping": "API.Integration.Edit",
+  "/routing/rules": "Routing.View", "/routing/allocation-rules": "Routing.View", "/routing/supplier-allocation": "Routing.View", "/routing/traffic": "Traffic.View", "/routing/history": "Traffic.View",
+  "/finance": "Finance.Revenue.View", "/finance/transactions": ["Finance.Revenue.View", "Traffic.View"], "/finance/supplier-payments": "Finance.Payable.View",
+  "/finance/client-billing": "Finance.Invoice.View", "/finance/invoices": "Finance.Invoice.View", "/finance/reconciliation": "Finance.Reconcile.View",
+  "/reports/api": ["API.Logs.View", "Report.View"], "/reports/finance": "Finance.Revenue.View", "/reports/export": "Report.Export",
+  "/admin/users": "User.View", "/admin/roles": "Role.View", "/admin/organizations": ["Client.View", "Supplier.View"],
+  "/admin/api-settings": ["Settings.View", "API.Integration.View"], "/admin/settings": "Settings.View", "/admin/audit-logs": "Audit.View",
+};

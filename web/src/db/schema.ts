@@ -7,7 +7,6 @@ import {
   decimal,
   datetime,
   date,
-  json,
   index,
   uniqueIndex,
   customType,
@@ -39,31 +38,158 @@ const money = (name: string) => decimal(name, { precision: 12, scale: 2, mode: "
 export const roles = mysqlTable("roles", {
   id: id(),
   name: varchar("name", { length: 64 }).notNull().unique(),
+  code: varchar("code", { length: 8 }),
   description: varchar("description", { length: 255 }),
-  /** e.g. ["clients:read","clients:write", "*"] */
-  permissions: json("permissions").$type<string[]>().notNull(),
+  type: varchar("type", { length: 10 }).notNull().default("Custom"), // System | Custom
+  status: varchar("status", { length: 10 }).notNull().default("Active"), // Active | Inactive
+  /** catalog permissions ("Survey.Edit"; see config/permission-catalog) or ["*"] for System Administrator */
+  permissions: jsonText<string[]>("permissions").notNull(),
+  defaultFinance: varchar("default_finance", { length: 10 }).notNull().default("None"), // None | View | Full
+  reviewDays: int("review_days").notNull().default(90),
+  mfaRequired: boolean("mfa_required").notNull().default(false),
+  updatedBy: int("updated_by"),
   createdAt: createdAt(),
+  updatedAt: updatedAt(),
 });
 
 export const users = mysqlTable("users", {
   id: id(),
   name: varchar("name", { length: 120 }).notNull(),
   email: varchar("email", { length: 190 }).notNull().unique(),
+  department: varchar("department", { length: 40 }),
+  team: varchar("team", { length: 60 }),
+  managerId: int("manager_id"),
   passwordHash: varchar("password_hash", { length: 100 }).notNull(),
+  /** primary role (first of user_roles); permissions come from every live user_roles row */
   roleId: int("role_id").notNull(),
-  status: varchar("status", { length: 20 }).notNull().default("active"),
+  status: varchar("status", { length: 20 }).notNull().default("active"), // active | invited | locked | inactive
+  authMethod: varchar("auth_method", { length: 10 }).notNull().default("SSO"), // SSO | Password
+  mfaEnabled: boolean("mfa_enabled").notNull().default(true),
+  failedLogins: int("failed_logins").notNull().default(0),
+  /** bumped by End All Sessions; sessions signed with an older version are rejected */
+  sessionVersion: int("session_version").notNull().default(1),
   lastLoginAt: datetime("last_login_at", { mode: "date" }),
   createdAt: createdAt(),
+  /* users.php Data Access: "*" = all, else ids */
+  dataClients: jsonText<"*" | number[]>("data_clients"),
+  dataSuppliers: jsonText<"*" | number[]>("data_suppliers"),
+  dataProjects: jsonText<"*" | number[]>("data_projects"),
+  financeAccess: varchar("finance_access", { length: 10 }).notNull().default("None"), // None | View | Full
+  reviewDue: date("review_due", { mode: "date" }),
+  invitedAt: datetime("invited_at", { mode: "date" }),
+  statusNote: varchar("status_note", { length: 160 }),
+  passwordChangedAt: datetime("password_changed_at", { mode: "date" }),
+  /* one-time link sent by email (invite or password reset): only its SHA-256 hash is kept */
+  actionTokenHash: varchar("action_token_hash", { length: 64 }),
+  actionTokenPurpose: varchar("action_token_purpose", { length: 10 }), // invite | reset
+  actionTokenExpires: datetime("action_token_expires", { mode: "date" }),
 });
 
+/** users.php Roles tab: a user holds every role listed here between From and Until */
+export const userRoles = mysqlTable("user_roles", {
+  id: id(),
+  userId: int("user_id").notNull(),
+  roleId: int("role_id").notNull(),
+  fromDate: date("from_date", { mode: "date" }).notNull(),
+  untilDate: date("until_date", { mode: "date" }),
+}, (t) => [uniqueIndex("user_role_uq").on(t.userId, t.roleId)]);
+
+/** system-settings.php Notifications & Alert Rules */
+export const alertRules = mysqlTable("alert_rules", {
+  id: id(),
+  code: varchar("code", { length: 10 }).notNull().unique(),
+  type: varchar("type", { length: 20 }).notNull(), // API | Project | Quota | Supplier | Financial
+  name: varchar("name", { length: 120 }).notNull(),
+  what: varchar("what", { length: 200 }).notNull(),
+  threshold: decimal("threshold", { precision: 10, scale: 2, mode: "number" }).notNull(),
+  unit: varchar("unit", { length: 20 }).notNull(),
+  window: varchar("window", { length: 30 }).notNull(),
+  severity: varchar("severity", { length: 10 }).notNull(),
+  teams: jsonText<string[]>("teams").notNull(),
+  channels: jsonText<string[]>("channels").notNull(),
+  cooldownMin: int("cooldown_min").notNull().default(60),
+  active: boolean("active").notNull().default(true),
+});
+
+/** system-settings.php Master Data (PRD 11.18): one row per value of a list */
+export const masterData = mysqlTable("master_data", {
+  id: id(),
+  listKey: varchar("list_key", { length: 20 }).notNull(),
+  code: varchar("code", { length: 30 }).notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  extra: varchar("extra", { length: 160 }),
+  usedCount: int("used_count").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+}, (t) => [uniqueIndex("master_uq").on(t.listKey, t.code)]);
+
+/** organizations.php: every client and supplier organization (linked to its client / supplier record) */
 export const organizations = mysqlTable("organizations", {
   id: id(),
+  code: varchar("code", { length: 12 }),
   name: varchar("name", { length: 160 }).notNull(),
-  type: varchar("type", { length: 40 }).notNull(),
+  legalName: varchar("legal_name", { length: 190 }),
+  taxId: varchar("tax_id", { length: 40 }),
+  type: varchar("type", { length: 40 }), // Client | Supplier | Client and Supplier
   country: varchar("country", { length: 80 }),
-  status: varchar("status", { length: 20 }).notNull().default("active"),
+  status: varchar("status", { length: 20 }).notNull().default("Onboarding"), // Active | Onboarding | Suspended | Inactive
   createdAt: createdAt(),
+  clientId: int("client_id"),
+  supplierId: int("supplier_id"),
+  clientType: varchar("client_type", { length: 60 }),
+  supplierType: varchar("supplier_type", { length: 60 }),
+  currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+  paymentTerms: varchar("payment_terms", { length: 10 }).notNull().default("Net 30"),
+  entityId: int("entity_id"),
+  website: varchar("website", { length: 255 }),
+  ownerId: int("owner_id"),
+  apiConnected: boolean("api_connected").notNull().default(false),
+  address: varchar("address", { length: 255 }),
+  statusNote: varchar("status_note", { length: 255 }),
+  updatedAt: updatedAt(),
 });
+
+/** the HBG company that signs the agreement, invoices the client or pays the supplier */
+export const hbgEntities = mysqlTable("hbg_entities", {
+  id: id(),
+  code: varchar("code", { length: 10 }).notNull().unique(),
+  name: varchar("name", { length: 160 }).notNull(),
+  country: varchar("country", { length: 80 }).notNull(),
+  taxId: varchar("tax_id", { length: 40 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+});
+
+export const orgContacts = mysqlTable("org_contacts", {
+  id: id(),
+  orgId: int("org_id").notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  title: varchar("title", { length: 120 }),
+  type: varchar("type", { length: 20 }).notNull(), // Business | Technical | Finance | Legal | Quality | Operations
+  email: varchar("email", { length: 190 }).notNull(),
+  phone: varchar("phone", { length: 40 }),
+  isPrimary: boolean("is_primary").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+}, (t) => [index("org_contacts_org_idx").on(t.orgId)]);
+
+export const orgDocuments = mysqlTable("org_documents", {
+  id: id(),
+  orgId: int("org_id").notNull(),
+  type: varchar("type", { length: 40 }).notNull(), // MSA | VSA | NDA | DPA | …
+  reference: varchar("reference", { length: 190 }).notNull(),
+  signedOn: date("signed_on", { mode: "date" }),
+  expiresOn: date("expires_on", { mode: "date" }),
+  createdBy: int("created_by"),
+  createdAt: createdAt(),
+}, (t) => [index("org_docs_org_idx").on(t.orgId)]);
+
+/** completed onboarding steps (CLIENT_STEPS / SUPPLIER_STEPS by index) */
+export const orgOnboarding = mysqlTable("org_onboarding", {
+  id: id(),
+  orgId: int("org_id").notNull(),
+  stepIndex: int("step_index").notNull(),
+  doneBy: int("done_by"),
+  doneAt: datetime("done_at", { mode: "date" }).notNull(),
+  note: varchar("note", { length: 255 }),
+}, (t) => [uniqueIndex("org_step_uq").on(t.orgId, t.stepIndex)]);
 
 export const settings = mysqlTable("settings", {
   key: varchar("key", { length: 100 }).primaryKey(),
@@ -84,6 +210,10 @@ export const auditLogs = mysqlTable(
     /* before / after values for configuration changes (Integration Change Log) */
     previousValue: varchar("previous_value", { length: 300 }),
     newValue: varchar("new_value", { length: 300 }),
+    ipAddress: varchar("ip_address", { length: 45 }),
+    /* hash chain (audit-logs.php Log Integrity; see lib/audit-chain) */
+    prevHash: varchar("prev_hash", { length: 16 }),
+    hash: varchar("hash", { length: 16 }),
     createdAt: createdAt(),
   },
   (t) => [index("audit_entity_idx").on(t.entityType, t.entityId), index("audit_created_idx").on(t.createdAt)],
@@ -219,13 +349,16 @@ export const apiCredentials = mysqlTable(
     id: id(),
     ownerType: varchar("owner_type", { length: 20 }).notNull(), // client | supplier
     ownerId: int("owner_id").notNull(),
+    integrationId: int("integration_id"), // api-settings.php: the integration it belongs to
     label: varchar("label", { length: 120 }).notNull(),
+    credType: varchar("cred_type", { length: 30 }).notNull().default("API key"),
     keyPrefix: varchar("key_prefix", { length: 16 }).notNull(),
     keyHash: varchar("key_hash", { length: 100 }).notNull(),
     environment: varchar("environment", { length: 20 }).notNull().default("production"),
     status: varchar("status", { length: 20 }).notNull().default("active"),
     lastUsedAt: datetime("last_used_at", { mode: "date" }),
     expiresAt: datetime("expires_at", { mode: "date" }),
+    revokedReason: varchar("revoked_reason", { length: 255 }),
     createdAt: createdAt(),
   },
   (t) => [index("cred_owner_idx").on(t.ownerType, t.ownerId)],
@@ -564,6 +697,7 @@ export const integrations = mysqlTable("integrations", {
   apiVersion: varchar("api_version", { length: 20 }).notNull().default("v1.0"),
   authType: varchar("auth_type", { length: 30 }).notNull().default("API Key"),
   baseUrl: varchar("base_url", { length: 300 }),
+  sandboxBaseUrl: varchar("sandbox_base_url", { length: 300 }),
   status: varchar("status", { length: 20 }).notNull().default("testing"),
   health: varchar("health", { length: 20 }).notNull().default("not monitored"),
   tokenExpiresAt: datetime("token_expires_at", { mode: "date" }),
@@ -582,6 +716,38 @@ export const integrations = mysqlTable("integrations", {
   lastTestResult: varchar("last_test_result", { length: 300 }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  /* api-settings.php: UAT certification (needed before Live), platform defaults, longest retry wait */
+  uatCertifiedAt: date("uat_certified_at", { mode: "date" }),
+  useDefaults: boolean("use_defaults").notNull().default(true),
+  maxDelaySec: int("max_delay_sec").notNull().default(3600),
+});
+
+/** api-settings.php IP Allowlist: a second System Administrator approves each range */
+export const ipAllowlist = mysqlTable("ip_allowlist", {
+  id: id(),
+  integrationId: int("integration_id").notNull(),
+  environment: varchar("environment", { length: 20 }).notNull().default("production"),
+  cidr: varchar("cidr", { length: 43 }).notNull(),
+  label: varchar("label", { length: 120 }).notNull(),
+  reason: varchar("reason", { length: 255 }),
+  status: varchar("status", { length: 20 }).notNull().default("pending"), // pending | active | rejected | disabled
+  requestedBy: int("requested_by"),
+  approvedBy: int("approved_by"),
+  approvedAt: datetime("approved_at", { mode: "date" }),
+  createdAt: createdAt(),
+});
+
+/** api-settings.php Webhooks: where HBG sends (or receives) status and outcome events */
+export const webhookConfigs = mysqlTable("webhook_configs", {
+  id: id(),
+  integrationId: int("integration_id").notNull(),
+  url: varchar("url", { length: 300 }).notNull(),
+  security: varchar("security", { length: 30 }).notNull().default("HMAC-SHA256 signature"),
+  retries: int("retries").notNull().default(5),
+  firstRetrySec: int("first_retry_sec").notNull().default(30),
+  timeoutMs: int("timeout_ms").notNull().default(5000),
+  events: jsonText<string[]>("events").notNull(),
+  active: boolean("active").notNull().default(true),
 });
 
 /** Callable interfaces of an integration (API Endpoints table). */

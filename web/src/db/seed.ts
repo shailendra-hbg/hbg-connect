@@ -10,6 +10,11 @@ import * as s from "./schema";
 import { estimateFeasibility } from "../lib/feasibility";
 import { buildPerformanceRows } from "./seed-performance";
 import { DEMO_CLIENT_MAPS, DEMO_SUPPLIER_PROFILES } from "../config/targeting";
+import { DEFAULT_ROLES, expand } from "../config/permission-catalog";
+import { ORGANIZATION_SEED_SQL } from "./seed-organizations";
+import { rechain } from "../lib/audit-chain";
+import { seedSystemSettings } from "./seed-settings";
+import { API_SETTINGS_SEED_SQL } from "./seed-api-settings";
 import { buildActivityRows, type ActAllocation } from "./seed-activity";
 
 /** Local dev password for every seeded user (override with SEED_PASSWORD). */
@@ -28,8 +33,8 @@ async function main() {
   const db = drizzle(pool, { schema: s, mode: "default" });
 
   const tables = [
-    "roles", "users", "organizations", "settings", "audit_logs", "clients", "suppliers", "supplier_rates", "supplier_documents", "feasibility_requests", "supplier_performance_daily", "supplier_activities", "api_credentials",
-    "projects", "surveys", "survey_qualifications", "survey_quotas", "survey_suppliers", "allocation_changes", "survey_cpi_history", "survey_supplier_exclusions", "custom_qualifications", "integrations",
+    "roles", "users", "organizations", "ip_allowlist", "webhook_configs", "alert_rules", "master_data", "hbg_entities", "org_contacts", "org_documents", "org_onboarding", "settings", "audit_logs", "clients", "suppliers", "supplier_rates", "supplier_documents", "feasibility_requests", "supplier_performance_daily", "supplier_activities", "api_credentials",
+    "projects", "surveys", "survey_qualifications", "survey_quotas", "survey_suppliers", "allocation_changes", "survey_cpi_history", "user_roles", "survey_supplier_exclusions", "custom_qualifications", "integrations",
     "field_mappings", "integration_endpoints", "webhooks", "api_logs", "routing_rules", "routing_events", "respondent_checks",
     "blocklist", "transactions", "invoices", "alerts",
   ];
@@ -38,19 +43,12 @@ async function main() {
   await db.execute(sql`SET FOREIGN_KEY_CHECKS = 1`);
 
   /* Roles & users */
-  await db.insert(s.roles).values([
-    { name: "Administrator", description: "Full access to every module", permissions: ["*"] },
-    {
-      name: "Operations", description: "Runs projects, surveys, supply and routing",
-      permissions: ["dashboard:read", "clients:write", "suppliers:write", "projects:write", "surveys:write", "integrations:read", "routing:write", "quality:write", "reports:read", "alerts:write"],
-    },
-    {
-      name: "Integration Engineer", description: "Manages partner APIs and monitoring",
-      permissions: ["dashboard:read", "clients:read", "suppliers:read", "integrations:write", "alerts:write", "reports:read"],
-    },
-    { name: "Finance", description: "Billing, payments and reconciliation", permissions: ["dashboard:read", "clients:read", "suppliers:read", "projects:read", "finance:write", "reports:read"] },
-    { name: "Viewer", description: "Read-only access", permissions: ["dashboard:read", "clients:read", "suppliers:read", "projects:read", "surveys:read", "reports:read"] },
-  ]);
+  /* roles-permissions.php roles; the first five keep ids 1-5 (Administrator, Operations, Integration, Finance, Viewer) */
+  const roleOrder = ["System Administrator", "Project Manager", "API Integration Manager", "Finance User", "Executive Viewer"];
+  await db.insert(s.roles).values([...DEFAULT_ROLES].sort((x, y) => (roleOrder.indexOf(x[0]) + 1 || 99) - (roleOrder.indexOf(y[0]) + 1 || 99))
+    .map(([name, code, type, status, spec, defaultFinance, reviewDays, mfaRequired, description]) => ({
+      name, code, type, status, description, defaultFinance, reviewDays, mfaRequired, permissions: spec === "*" ? ["*"] : expand(spec),
+    })));
   const hash = await bcrypt.hash(PASSWORD, 10);
   const people: [string, string, number][] = [
     ["Admin User", "admin@hbgconnect.test", 1],
@@ -63,16 +61,19 @@ async function main() {
     ["Daniel Kim", "daniel.kim@hbgconnect.test", 4],
     ["Viewer Account", "viewer@hbgconnect.test", 5],
   ];
-  await db.insert(s.users).values(people.map(([name, email, roleId], i) => ({ name, email, roleId, passwordHash: hash, lastLoginAt: i < 6 ? daysAgo(0, i) : null })));
+  /* users.php profile: department, team, manager, sign-in and financial data */
+  const profile: [string, string, number | null, string][] = [["Technology", "Platform", null, "Full"], ...Array(4).fill(["Operations", "Project Managers", 1, "View"]),
+    ["Technology", "Integration Team", 1, "None"], ["Technology", "Integration Team", 1, "None"], ["Finance", "Finance", 1, "Full"], ["Management", "Leadership", null, "View"]];
+  const review = (d: number) => new Date(Date.now() + d * 86400000);
+  await db.insert(s.users).values(people.map(([name, email, roleId], i) => ({
+    name, email, roleId, passwordHash: hash, lastLoginAt: i < 6 ? daysAgo(0, i) : null, department: profile[i][0], team: profile[i][1], managerId: profile[i][2], financeAccess: profile[i][3],
+    dataClients: "*" as const, dataSuppliers: "*" as const, dataProjects: "*" as const, reviewDue: i === 6 ? null : review(i === 0 ? 20 : i === 3 ? 5 : 60),
+    status: i === 6 ? "invited" : "active", invitedAt: i === 6 ? daysAgo(2) : null, ...(i === 8 ? { authMethod: "Password", mfaEnabled: false, passwordChangedAt: daysAgo(120) } : {}),
+  })));
+  await db.insert(s.userRoles).values([...people.map(([, , roleId], i) => ({ userId: i + 1, roleId, fromDate: daysAgo(30) })), { userId: 5, roleId: 9, fromDate: daysAgo(10), untilDate: review(30) }]);
   const ops = [2, 3, 4, 5];
   const eng = [6, 7];
 
-  await db.insert(s.organizations).values([
-    { name: "HBG Knowledge Pvt. Ltd.", type: "HBG Entity", country: "India" },
-    { name: "HBG Connect Inc.", type: "HBG Entity", country: "United States" },
-    { name: "Kantar Group", type: "Client Group", country: "United Kingdom" },
-    { name: "Panel Network Holdings", type: "Supplier Group", country: "United States" },
-  ]);
 
   await db.insert(s.settings).values([
     { key: "platform_name", value: "HBG Connect", group: "general", label: "Platform name" },
@@ -81,9 +82,9 @@ async function main() {
     { key: "session_hours", value: "8", group: "security", label: "Session length (hours)" },
     { key: "min_quality_score", value: "80", group: "quality", label: "Minimum respondent quality score" },
     { key: "speeding_threshold_pct", value: "33", group: "quality", label: "Speeding threshold (% of median LOI)" },
-    { key: "api_rate_limit", value: "600", group: "api", label: "Rate limit (requests / minute / key)" },
-    { key: "api_timeout_ms", value: "5000", group: "api", label: "Upstream timeout (ms)" },
-    { key: "webhook_max_retries", value: "5", group: "api", label: "Webhook max retries" },
+    { key: "api_rate_limit", value: "120", group: "api", label: "Requests per minute" },
+    { key: "api_timeout_ms", value: "3000", group: "api", label: "Request timeout (ms)" },
+    { key: "webhook_max_retries", value: "5", group: "api", label: "Retries" },
     { key: "error_rate_alert_pct", value: "2", group: "api", label: "Error-rate alert threshold (%)" },
     { key: "latency_alert_ms", value: "800", group: "api", label: "P95 latency alert threshold (ms)" },
   ]);
@@ -367,6 +368,10 @@ async function main() {
   await db.insert(s.webhooks).values(hooks);
 
   /* Routing */
+  /* organizations.php: built from the clients and suppliers above */
+  for (const q of ORGANIZATION_SEED_SQL) await db.execute(sql.raw(q));
+  await db.execute(sql`UPDATE organizations SET code = CONCAT('ORG-', LPAD(id, 4, '0'))`);
+
   await db.insert(s.routingRules).values([
     { kind: "exclusion", name: "Acme Corporation blocks Mobile Pulse", priority: 50, conditions: "client = Acme Corporation", action: "Commercial agreement: Acme Corporation does not accept Mobile Pulse traffic", targetSupplierId: 5, status: "active" },
     { kind: "exclusion", name: "Insight Research Group blocks Opinion Outpost Partners", priority: 50, conditions: "client = Insight Research Group", action: "Client blocks panels without double opt-in", targetSupplierId: 9, status: "active" },
@@ -494,6 +499,12 @@ async function main() {
   for (let i = 0; i < acts.length; i += 1000) await db.insert(s.supplierActivities).values(acts.slice(i, i + 1000));
 
   console.log(`Seeded: ${clientSeed.length} clients, ${supSeed.length} suppliers, ${projectRows.length} projects, ${surveyRows.length} surveys, ${logs.length} API logs.`);
+  /* system-settings.php: setting defaults, alert rules, master data */
+  await seedSystemSettings(db);
+  /* api-settings.php: integration extras, IP allowlist, webhook configurations */
+  for (const q of API_SETTINGS_SEED_SQL) await db.execute(sql.raw(q));
+  /* audit-logs.php Log Integrity: chain the seeded audit entries */
+  await rechain(db);
   console.log(`Sign in with admin@hbgconnect.test (password from SEED_PASSWORD or the default in src/db/seed.ts).`);
   await pool.end();
 }

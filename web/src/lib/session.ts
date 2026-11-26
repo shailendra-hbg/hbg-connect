@@ -10,13 +10,14 @@ function key() {
   return new TextEncoder().encode(secret);
 }
 
-export type SessionPayload = { uid: number };
+/** sv = users.session_version when signed; End All Sessions bumps it */
+export type SessionPayload = { uid: number; sv?: number };
 
-export async function signSession(payload: SessionPayload) {
+export async function signSession(payload: SessionPayload, ttlSeconds = SESSION_TTL_SECONDS) {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
+    .setExpirationTime(`${ttlSeconds}s`)
     .sign(key());
 }
 
@@ -24,7 +25,8 @@ export async function verifySession(token: string | undefined): Promise<SessionP
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
-    return typeof payload.uid === "number" ? { uid: payload.uid } : null;
+    if (typeof payload.uid !== "number") return null;
+    return { uid: payload.uid, sv: typeof payload.sv === "number" ? payload.sv : undefined };
   } catch {
     return null;
   }
