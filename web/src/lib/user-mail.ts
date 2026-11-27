@@ -16,7 +16,8 @@ export async function emailUserLink(user: { id: number; name: string; email: str
   await db.update(users).set({ actionTokenHash: tokenHash(token), actionTokenPurpose: purpose, actionTokenExpires: new Date(Date.now() + hours * 3_600_000) }).where(eq(users.id, user.id));
   const link = `${appUrl()}/invite/${token}`;
   const name = platform_name || "HBG Connect";
+  const firstName = user.name.trim().split(/\s+/)[0] || user.name;
   return purpose === "invite"
-    ? sendMail(user.email, `You're invited to ${name}`, mailLayout({ heading: `Hi ${user.name}, you're invited to ${name}`, intro: `An administrator has given you access to ${name}. Set your password to finish setting up your account.`, button: "Accept invite", link, footer: `This invite is valid for ${hours / 24} days. If you weren't expecting it, you can ignore this email.` }))
-    : sendMail(user.email, `Reset your ${name} password`, mailLayout({ heading: "Reset your password", intro: `Hi ${user.name}, use the button below to choose a new password for ${name}.`, button: "Reset password", link, footer: "This link is valid for 1 hour. If you didn't ask for a reset, you can ignore this email." }));
+    ? sendMail(user.email, `You're invited to ${name}`, mailLayout({ firstName, heading: `You're invited to ${name}`, intro: `An administrator has given you access to ${name}. Set your password to finish setting up your account.`, button: "Accept invite", link, footer: `This invite is valid for ${hours / 24} days. If you weren't expecting it, you can ignore this email.` }))
+    : sendMail(user.email, `Reset your ${name} password`, mailLayout({ firstName, heading: "Reset your password", intro: `Use the button below to choose a new password for ${name}.`, button: "Reset password", link, footer: "This link is valid for 1 hour. If you didn't ask for a reset, you can ignore this email." }));
 }

@@ -225,7 +225,7 @@ export async function saveWebhook(id: number, b: { url: string; security: string
     if (Object.keys(e).length) return fail(e);
     const [w] = await db.select().from(webhookConfigs).where(eq(webhookConfigs.id, id));
     if (!w) return { error: "Webhook not found." };
-    await db.update(webhookConfigs).set({ url: b.url.trim(), security: b.security, retries: b.retries, firstRetrySec: b.firstRetry, timeoutMs: b.timeoutMs, events: b.events, active: b.active }).where(eq(webhookConfigs.id, id));
+    await db.update(webhookConfigs).set({ url: b.url.trim(), security: b.security, retries: b.retries, firstRetrySec: b.firstRetry, timeoutMs: b.timeoutMs, events: b.events, active: b.active, status: b.active ? (w.status === "inactive" ? "active" : w.status) : "inactive" }).where(eq(webhookConfigs.id, id));
     await audit(user.id, "updated", "integration", w.integrationId, `Webhook ${b.url.trim()} updated (${b.security}, ${b.events.length} events${b.active ? "" : ", off"})`);
     done();
     return { ok: true };

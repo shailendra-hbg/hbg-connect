@@ -720,6 +720,11 @@ export const integrations = mysqlTable("integrations", {
   uatCertifiedAt: date("uat_certified_at", { mode: "date" }),
   useDefaults: boolean("use_defaults").notNull().default(true),
   maxDelaySec: int("max_delay_sec").notNull().default(3600),
+  /* add-integration.php: scope notes, documentation and the secret-manager reference (never the secret) */
+  description: varchar("description", { length: 500 }),
+  documentationUrl: varchar("documentation_url", { length: 300 }),
+  credentialRef: varchar("credential_ref", { length: 200 }),
+  credentialEnv: varchar("credential_env", { length: 20 }),
 });
 
 /** api-settings.php IP Allowlist: a second System Administrator approves each range */
@@ -735,19 +740,28 @@ export const ipAllowlist = mysqlTable("ip_allowlist", {
   approvedBy: int("approved_by"),
   approvedAt: datetime("approved_at", { mode: "date" }),
   createdAt: createdAt(),
+  updatedAt: datetime("updated_at", { mode: "date" }), // authentication.php Last Modified
 });
 
 /** api-settings.php Webhooks: where HBG sends (or receives) status and outcome events */
 export const webhookConfigs = mysqlTable("webhook_configs", {
   id: id(),
   integrationId: int("integration_id").notNull(),
+  name: varchar("name", { length: 120 }),
+  direction: varchar("direction", { length: 15 }).notNull().default("outgoing"), // incoming | outgoing | bidirectional
+  eventType: varchar("event_type", { length: 30 }).notNull().default("Survey Outcome"), // Survey Outcome | Survey Status | Quota Update | Reconciliation
   url: varchar("url", { length: 300 }).notNull(),
   security: varchar("security", { length: 30 }).notNull().default("HMAC-SHA256 signature"),
   retries: int("retries").notNull().default(5),
+  retryStrategy: varchar("retry_strategy", { length: 15 }).notNull().default("exponential"), // exponential | fixed | none
   firstRetrySec: int("first_retry_sec").notNull().default(30),
   timeoutMs: int("timeout_ms").notNull().default(5000),
   events: jsonText<string[]>("events").notNull(),
   active: boolean("active").notNull().default(true),
+  status: varchar("status", { length: 15 }).notNull().default("active"), // active | inactive | testing (active = status != inactive)
+  credentialRef: varchar("credential_ref", { length: 120 }), // secret-manager reference only, never the secret
+  effectiveDate: date("effective_date", { mode: "string" }),
+  changeReason: varchar("change_reason", { length: 300 }),
 });
 
 /** Callable interfaces of an integration (API Endpoints table). */
@@ -784,11 +798,14 @@ export const webhooks = mysqlTable(
   {
     id: id(),
     integrationId: int("integration_id").notNull(),
+    configId: int("config_id"), // webhook_configs row that made the delivery
     event: varchar("event", { length: 60 }).notNull(),
     url: varchar("url", { length: 300 }).notNull(),
     status: varchar("status", { length: 20 }).notNull(), // delivered | failed | pending
     attempts: int("attempts").notNull().default(1),
     responseCode: int("response_code"),
+    latencyMs: int("latency_ms"),
+    correlationId: varchar("correlation_id", { length: 20 }),
     createdAt: createdAt(),
   },
   (t) => [index("webhook_created_idx").on(t.createdAt)],
@@ -804,6 +821,8 @@ export const apiLogs = mysqlTable(
     statusCode: int("status_code").notNull(),
     latencyMs: int("latency_ms").notNull(),
     errorType: varchar("error_type", { length: 60 }),
+    retryCount: int("retry_count").notNull().default(0),
+    correlationId: varchar("correlation_id", { length: 20 }), // traces one request across HBG and the partner
     createdAt: createdAt(),
   },
   (t) => [index("apilog_created_idx").on(t.createdAt), index("apilog_int_idx").on(t.integrationId, t.createdAt)],
@@ -924,6 +943,77 @@ export const alerts = mysqlTable(
     createdAt: createdAt(),
   },
   (t) => [index("alert_status_idx").on(t.status, t.category)],
+);
+
+/** api-errors.php: one error record per integration + error code, with its occurrences and resolution workflow */
+export const apiErrors = mysqlTable(
+  "api_errors",
+  {
+    id: id(),
+    integrationId: int("integration_id").notNull(),
+    category: varchar("category", { length: 30 }).notNull(), // Authentication | Timeout | Mapping | Webhook | Routing | Rate Limit | Invalid Payload | System
+    severity: varchar("severity", { length: 20 }).notNull(), // critical | high | medium | low
+    errorCode: varchar("error_code", { length: 60 }).notNull(),
+    message: varchar("message", { length: 300 }).notNull(),
+    logErrorType: varchar("log_error_type", { length: 60 }), // api_logs.error_type this record groups
+    occurrences: int("occurrences").notNull().default(0),
+    firstAt: datetime("first_at", { mode: "date" }).notNull(),
+    lastAt: datetime("last_at", { mode: "date" }).notNull(),
+    status: varchar("status", { length: 20 }).notNull().default("open"), // open | investigating | monitoring | resolved
+    ownerId: int("owner_id"),
+    resolvedAt: date("resolved_at", { mode: "string" }),
+    notes: text("notes"),
+    updatedAt: datetime("updated_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [index("apierr_last_idx").on(t.lastAt), uniqueIndex("apierr_group").on(t.integrationId, t.errorCode)],
+);
+
+/** authentication.php: a credential reference (pointer into the secret manager) and its lifecycle; the secret is never stored */
+export const credentialRefs = mysqlTable(
+  "credential_refs",
+  {
+    id: id(),
+    integrationId: int("integration_id").notNull(),
+    label: varchar("label", { length: 120 }).notNull(),
+    authType: varchar("auth_type", { length: 30 }).notNull(), // API Key | Bearer Token | OAuth 2.0 | Basic Auth | HMAC Signature | Certificate
+    secretRef: varchar("secret_ref", { length: 200 }).notNull(),
+    environment: varchar("environment", { length: 20 }).notNull().default("production"),
+    createdOn: date("created_on", { mode: "string" }).notNull(),
+    expiresOn: date("expires_on", { mode: "string" }),
+    lastRotatedOn: date("last_rotated_on", { mode: "string" }),
+    nextRotationOn: date("next_rotation_on", { mode: "string" }),
+    version: int("version").notNull().default(1),
+    revoked: boolean("revoked").notNull().default(false),
+    ownerId: int("owner_id"),
+    changeReason: varchar("change_reason", { length: 300 }),
+    rotationRequestedAt: datetime("rotation_requested_at", { mode: "date" }),
+    rotationReason: varchar("rotation_reason", { length: 300 }),
+    updatedAt: datetime("updated_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [uniqueIndex("credref_ref").on(t.secretRef)],
+);
+
+/** mapping.php: a partner value (external key + value) translated to an HBG master-data value, versioned and validated */
+export const valueMappings = mysqlTable(
+  "value_mappings",
+  {
+    id: id(),
+    integrationId: int("integration_id").notNull(),
+    mapType: varchar("map_type", { length: 30 }).notNull(), // Country | Language | Qualification | Answer | Device | Status | Termination Reason | Survey | Quota | Currency
+    externalKey: varchar("external_key", { length: 80 }).notNull(),
+    externalValue: varchar("external_value", { length: 120 }).notNull(),
+    hbgValue: varchar("hbg_value", { length: 80 }), // null = unmapped
+    hbgEntityId: varchar("hbg_entity_id", { length: 40 }),
+    direction: varchar("direction", { length: 15 }).notNull().default("inbound"), // inbound | outbound | bidirectional
+    version: varchar("version", { length: 10 }).notNull().default("v1.0"),
+    effectiveDate: date("effective_date", { mode: "string" }),
+    status: varchar("status", { length: 10 }).notNull().default("active"), // active | inactive
+    validation: varchar("validation", { length: 12 }).notNull().default("valid"), // valid | unmapped | conflict | invalid
+    modifiedBy: int("modified_by"),
+    changeReason: varchar("change_reason", { length: 300 }),
+    updatedAt: datetime("updated_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [index("vmap_lookup").on(t.integrationId, t.mapType, t.externalKey, t.externalValue)],
 );
 
 export type User = typeof users.$inferSelect;

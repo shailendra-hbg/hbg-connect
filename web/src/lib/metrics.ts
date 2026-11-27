@@ -77,7 +77,7 @@ export async function integrationStats(hours = 24) {
     .select({
       id: integrations.id, code: integrations.code, name: integrations.name, type: integrations.type,
       environment: integrations.environment, status: integrations.status, health: integrations.health,
-      authType: integrations.authType, apiVersion: integrations.apiVersion, tokenExpiresAt: integrations.tokenExpiresAt,
+      authType: integrations.authType, apiVersion: integrations.apiVersion, tokenExpiresAt: integrations.tokenExpiresAt, ownerId: integrations.ownerId,
       partner: sql<string>`coalesce(${clients.name}, ${suppliers.name})`,
       partnerCode: sql<string>`coalesce(${clients.code}, ${suppliers.code})`,
     })

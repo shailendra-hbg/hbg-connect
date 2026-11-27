@@ -150,6 +150,13 @@ export function SupplierActivityView({ events, info }: { events: SupplierEvent[]
       {/* FILTERS */}
       <div className="mb-[15px] rounded-md bg-surface p-4 shadow-card">
         <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-3 xl:grid-cols-12">
+          <div className="md:col-span-2 xl:col-span-2">
+            <Label htmlFor="activitySearch">Search Activity</Label>
+            <div className="flex">
+              <Input id="activitySearch" value={q} onChange={(e) => { setQ(e.target.value); tPage.setPage(1); }} placeholder="Search action, survey, user, correlation ID..." className="min-w-0 rounded-r-none" />
+              <span className="-ml-px flex h-9 w-[44.6px] flex-none items-center justify-center rounded-r-[6px] border border-[#d9dce5] bg-white text-xs text-primary"><Icon name="fas fa-search" /></span>
+            </div>
+          </div>
           <div className="xl:col-span-2">
             <Label htmlFor="dateRange">Date Range</Label>
             <DateRangeSelect id="dateRange" value={range} from={custom?.from} to={custom?.to}
@@ -159,16 +166,9 @@ export function SupplierActivityView({ events, info }: { events: SupplierEvent[]
           {select("typeFilter", "Activity Type", type, setType, [["", "All Activity"], ...(Object.keys(CATEGORY) as Category[]).map((c): [string, string] => [c, CATEGORY[c].label])])}
           {select("actorFilter", "Actor / Source", actor, setActor, [["", "All Actors"], ["user", "HBG User"], ["system", "System"], ["api", "API"]])}
           {select("severityFilter", "Severity", severity, setSeverity, [["", "All Severities"], ["normal", "Normal"], ["warning", "Warning"], ["critical", "Critical"]])}
-          <div className="md:col-span-2 xl:col-span-4">
-            <Label htmlFor="activitySearch">Search Activity</Label>
-            <div className="flex">
-              <Input id="activitySearch" value={q} onChange={(e) => { setQ(e.target.value); tPage.setPage(1); }} placeholder="Search action, survey, user, correlation ID..." className="min-w-0 rounded-r-none" />
-              <span className="-ml-px flex h-9 w-[44.6px] flex-none items-center justify-center rounded-r-[6px] border border-[#d9dce5] bg-white text-xs text-primary"><Icon name="fas fa-search" /></span>
-            </div>
+          <div className="xl:col-span-2 mt-3">
+            <Button size="md" onClick={exportCsv}><Icon name="fas fa-download" /> Activity</Button>
           </div>
-        </div>
-        <div className="mt-3 flex justify-end">
-          <Button size="sm" onClick={exportCsv}><Icon name="fas fa-download" /> Export Activity</Button>
         </div>
       </div>
 

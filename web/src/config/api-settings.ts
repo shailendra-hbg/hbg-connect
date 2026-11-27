@@ -1,13 +1,13 @@
 /* api-settings.php: integration statuses, credential and webhook options, platform API defaults and rules
    shared by the page and the actions (client-safe). */
 
-export const INT_STATUS: Record<string, string> = { active: "Live", paused: "Paused", testing: "Sandbox only", disabled: "Disabled" };
-export const INT_STATUS_VALUES = ["active", "paused", "testing", "disabled"] as const;
-export const AUTH_TYPES = ["API Key", "OAuth 2.0", "Token", "Basic Auth", "Signed URLs + API key", "Hashed URLs (SHA-256)", "Internal service token"];
+export const INT_STATUS: Record<string, string> = { active: "Live", paused: "Paused", testing: "Sandbox only", disabled: "Disabled", draft: "Draft", setup: "Setup" };
+export const INT_STATUS_VALUES = ["active", "paused", "testing", "disabled", "draft", "setup"] as const;
+export const AUTH_TYPES = ["API Key", "Bearer Token", "OAuth 2.0", "Basic Authentication", "HMAC / Signature", "Certificate", "Token", "Basic Auth", "Signed URLs + API key", "Hashed URLs (SHA-256)", "Internal service token"];
 export const CRED_TYPES = ["API key", "OAuth client", "Signing secret", "Salt", "Service token", "Basic credentials"];
 export const ON_LIMIT: [string, string][] = [["backoff", "Back off and retry"], ["queue", "Queue and send later"], ["drop", "Drop and log"]];
 export const SIGNATURES = ["HMAC-SHA256", "SHA-256 hash", "HMAC-SHA1 (legacy)"];
-export const WEBHOOK_SECURITY = ["HMAC-SHA256 signature", "Bearer token", "Basic auth", "None"];
+export const WEBHOOK_SECURITY = ["HMAC-SHA256 signature", "Bearer token", "API key reference", "Mutual TLS", "Basic auth", "None"];
 export const WEBHOOK_EVENTS = ["complete", "terminate", "overquota", "quality_fail", "survey.updated", "quota.updated"];
 
 /** api-settings.php Defaults tab (settings table, group "api") */

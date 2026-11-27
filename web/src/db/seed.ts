@@ -1,4 +1,5 @@
 /* Seed script: `npm run db:seed` (wipes and refills all tables). */
+import { readFileSync } from "node:fs";
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
@@ -503,6 +504,14 @@ async function main() {
   await seedSystemSettings(db);
   /* api-settings.php: integration extras, IP allowlist, webhook configurations */
   for (const q of API_SETTINGS_SEED_SQL) await db.execute(sql.raw(q));
+  /* webhooks-postbacks.php: webhook names, event types, retry strategy and delivery latency / correlation ids */
+  for (const q of readFileSync(new URL("./webhooks.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
+  /* authentication.php: credential references per integration and webhook, IP rule Last Modified */
+  for (const q of readFileSync(new URL("./credential-refs.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
+  /* mapping.php: partner value mappings per integration (with seeded unmapped / conflict / invalid examples) */
+  for (const q of readFileSync(new URL("./value-mappings.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT"))) await db.execute(sql.raw(q));
+  /* api-errors.php: error records grouped by integration and error code, built from api_logs and failed webhooks */
+  for (const q of readFileSync(new URL("./api-errors.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT"))) await db.execute(sql.raw(q));
   /* audit-logs.php Log Integrity: chain the seeded audit entries */
   await rechain(db);
   console.log(`Sign in with admin@hbgconnect.test (password from SEED_PASSWORD or the default in src/db/seed.ts).`);
