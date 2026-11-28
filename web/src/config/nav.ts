@@ -83,6 +83,15 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    label: "Traffic & Operations", icon: "/icons/workflow.svg", module: "routing",
+    items: [
+      { label: "Traffic Overview", href: "/traffic" },
+      { label: "Respondent Sessions", href: "/traffic/sessions" },
+      { label: "Transactions", href: "/traffic/transactions", match: "^/traffic/transactions/" },
+      { label: "Operational Exceptions", href: "/traffic/exceptions" },
+    ],
+  },
+  {
     label: "Quality & Fraud", icon: "/icons/salary.svg", iconWidth: 19, module: "quality",
     items: [
       { label: "Quality Dashboard", href: "/quality" },

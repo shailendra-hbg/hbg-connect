@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import * as s from "./schema";
 import { utcSessions } from "./utc";
 import { seedRoutingDecisions } from "./routing-decisions";
+import { seedTraffic } from "./traffic";
 import { seedRespondents } from "./respondents";
 import { seedDuplicates } from "./duplicates";
 import { seedQualityEvents } from "./quality-events";
@@ -539,6 +540,7 @@ async function main() {
   await seedFinance(db);
   /* routing-history.php: 7 days of routing decisions from the live surveys, allocations and rules above */
   await seedRoutingDecisions(db);
+  await seedTraffic(db);
   /* quality-dashboard.php: supplier quality actions and the review state of respondent checks */
   for (const q of readFileSync(new URL("./quality.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
   /* fraud-dashboard.php: fraud rules with 60 days of hits from the performance data, risk sources and partners */
