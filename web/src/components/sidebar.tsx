@@ -13,7 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
 function isActive(pathname: string, href: string) {
-  return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
+  return pathname === href || pathname.startsWith(href + "/");
 }
 
 /* how well a sub-item fits the current page: its record pattern beats any prefix match, then the longest href wins */

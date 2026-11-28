@@ -7,6 +7,7 @@ import { fmt, cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/icon";
 import { Table } from "@/components/ui/table";
 import { Pill, type PillTone } from "@/components/ui/badge";
+import { DashboardTabs } from "./dashboard-tabs";
 import { DashboardFilterBar, ErrorRateChart, LatencyChart, PanelHead, RequestVolumeChart, TinyTrend } from "./widgets";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -100,6 +101,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <DashboardTabs active="/dashboard" />
       <DashboardFilterBar periods={PERIODS.map(([value, label]) => ({ value, label }))} partners={d.options.partners} endpoints={d.options.endpoints} exportRows={exportRows} />
 
       <Row>
