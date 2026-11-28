@@ -263,6 +263,7 @@ export const clients = mysqlTable("clients", {
   taxId: varchar("tax_id", { length: 60 }),
   creditLimit: money("credit_limit").notNull().default(10000),
   billingEmail: varchar("billing_email", { length: 190 }),
+  poRequired: boolean("po_required").notNull().default(false),
   notes: text("notes"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -957,15 +958,27 @@ export const transactions = mysqlTable(
 export const invoices = mysqlTable("invoices", {
   id: id(),
   number: varchar("number", { length: 24 }).notNull().unique(),
-  clientId: int("client_id").notNull(),
+  clientId: int("client_id"), // null on supplier invoices
   projectId: int("project_id"),
   amount: money("amount").notNull(),
   currency: varchar("currency", { length: 3 }).notNull().default("USD"),
-  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  status: varchar("status", { length: 20 }).notNull().default("draft"), // draft | sent | overdue | paid
   issueDate: date("issue_date", { mode: "date" }).notNull(),
   dueDate: date("due_date", { mode: "date" }).notNull(),
   paidAt: datetime("paid_at", { mode: "date" }),
   createdAt: createdAt(),
+  /* invoices.php: client invoices, supplier invoices and credit notes */
+  kind: varchar("kind", { length: 10 }).notNull().default("client"), // client | supplier | credit
+  supplierId: int("supplier_id"),
+  period: varchar("period", { length: 7 }), // YYYY-MM
+  poNumber: varchar("po_number", { length: 40 }),
+  paidAmount: money("paid_amount").notNull().default(0),
+  matchStatus: varchar("match_status", { length: 20 }), // supplier invoices: Matched | Mismatch
+  accounting: varchar("accounting", { length: 20 }).notNull().default("Waiting"), // Waiting | Sent | Held
+  accountingAt: datetime("accounting_at", { mode: "date" }),
+  relatedInvoiceId: int("related_invoice_id"),
+  payableId: int("payable_id"),
+  completes: int("completes"),
 });
 
 /* ------------------------------------------------------------ Alerts */
@@ -1406,6 +1419,115 @@ export const qualityEvents = mysqlTable(
   (t) => [index("qe_at_idx").on(t.at), index("qe_status_idx").on(t.status)],
 );
 
+/** reconciliation.php: one record per survey per month, one line per supplier */
+export const reconRecords = mysqlTable("recon_records", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  surveyId: int("survey_id").notNull(),
+  clientId: int("client_id").notNull(),
+  month: varchar("month", { length: 7 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(), // In Field | Open | In Progress | Discrepancy | Reconciled
+  openedAt: datetime("opened_at", { mode: "date" }),
+  reconciledAt: datetime("reconciled_at", { mode: "date" }),
+  reconciledBy: int("reconciled_by"),
+  note: varchar("note", { length: 300 }),
+  ownerId: int("owner_id"),
+  fileAt: datetime("file_at", { mode: "date" }),
+}, (t) => [index("rr_month_idx").on(t.month), index("rr_client_idx").on(t.clientId)]);
+export const reconLines = mysqlTable("recon_lines", {
+  id: id(),
+  recordId: int("record_id").notNull(),
+  supplierId: int("supplier_id").notNull(),
+  hbgCompletes: int("hbg_completes").notNull(),
+  clientApproved: int("client_approved"),
+  rejectedSupplier: int("rejected_supplier").notNull().default(0),
+  rejectedOther: int("rejected_other").notNull().default(0),
+  supplierClaimed: int("supplier_claimed"),
+  clientCpi: money("client_cpi").notNull(),
+  supplierCpi: money("supplier_cpi").notNull(),
+  reasons: varchar("reasons", { length: 200 }),
+}, (t) => [index("rl_record_idx").on(t.recordId)]);
+export const financeAdjustments = mysqlTable("finance_adjustments", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  recordId: int("record_id").notNull(),
+  target: varchar("target", { length: 10 }).notNull(), // revenue | cost
+  supplierId: int("supplier_id"),
+  amount: money("amount").notNull(),
+  reason: varchar("reason", { length: 300 }).notNull(),
+  raisedBy: int("raised_by"),
+  raisedAt: datetime("raised_at", { mode: "date" }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("Pending"), // Pending | Approved | Rejected
+  approvedBy: int("approved_by"),
+  dispute: boolean("dispute").notNull().default(false),
+  decision: varchar("decision", { length: 300 }),
+  approvedAt: datetime("approved_at", { mode: "date" }),
+});
+/** supplier-payments.php: one payable per supplier per month */
+export const supplierPayables = mysqlTable("supplier_payables", {
+  id: id(),
+  code: varchar("code", { length: 20 }).notNull().unique(),
+  supplierId: int("supplier_id").notNull(),
+  month: varchar("month", { length: 7 }).notNull(),
+  completes: int("completes").notNull(),
+  rejected: int("rejected").notNull(),
+  amount: money("amount").notNull(),
+  status: varchar("status", { length: 20 }).notNull(), // Pending | Approved | Scheduled | On Hold | Paid
+  dueDate: date("due_date", { mode: "string" }),
+  supplierInvoiceId: int("supplier_invoice_id"),
+  scheduledFor: date("scheduled_for", { mode: "string" }),
+  paidAt: datetime("paid_at", { mode: "date" }),
+  method: varchar("method", { length: 30 }),
+  reference: varchar("reference", { length: 60 }),
+  holdReason: varchar("hold_reason", { length: 300 }),
+  paidAmount: money("paid_amount").notNull().default(0),
+  scheduledAmount: money("scheduled_amount"),
+}, (t) => [index("sp_month_idx").on(t.month)]);
+export const invoicePayments = mysqlTable("invoice_payments", {
+  id: id(),
+  invoiceId: int("invoice_id").notNull(),
+  amount: money("amount").notNull(),
+  paidOn: date("paid_on", { mode: "string" }).notNull(),
+  reference: varchar("reference", { length: 60 }).notNull(),
+  note: varchar("note", { length: 300 }),
+  userId: int("user_id"),
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+}, (t) => [index("ip_invoice_idx").on(t.invoiceId)]);
+export const financeHistory = mysqlTable("finance_history", {
+  id: id(),
+  entity: varchar("entity", { length: 10 }).notNull(), // record | invoice | payable
+  entityId: int("entity_id").notNull(),
+  at: datetime("at", { mode: "date" }).notNull(),
+  userId: int("user_id"),
+  text: varchar("text", { length: 300 }).notNull(),
+}, (t) => [index("fh_entity_idx").on(t.entity, t.entityId)]);
+
+/** transactions.php: one row per complete (last three months); recon, invoice and payment state come from the joins */
+export const financeTransactions = mysqlTable("finance_transactions", {
+  id: id(),
+  code: varchar("code", { length: 14 }).notNull(),
+  completedAt: datetime("completed_at", { mode: "date" }).notNull(),
+  month: varchar("month", { length: 7 }).notNull(),
+  surveyId: int("survey_id").notNull(),
+  supplierId: int("supplier_id").notNull(),
+  clientId: int("client_id").notNull(),
+  respondentRef: varchar("respondent_ref", { length: 20 }).notNull(),
+  clientCpi: money("client_cpi").notNull(),
+  supplierCpi: money("supplier_cpi").notNull(),
+  review: varchar("review", { length: 10 }).notNull(), // Approved | Pending | Rejected
+  fault: varchar("fault", { length: 10 }), // rejected: supplier | other
+  reason: varchar("reason", { length: 60 }),
+}, (t) => [index("ft_month_idx").on(t.month), index("ft_sc_idx").on(t.surveyId, t.month), index("ft_sup_idx").on(t.supplierId, t.month), index("ft_client_idx").on(t.clientId, t.month)]);
+export const transactionAdjustments = mysqlTable("transaction_adjustments", {
+  id: id(),
+  transactionId: int("transaction_id").notNull(),
+  side: varchar("side", { length: 10 }).notNull(), // rev | cost
+  amount: money("amount").notNull(),
+  reason: varchar("reason", { length: 300 }).notNull(),
+  userId: int("user_id"),
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+}, (t) => [index("ta_txn_idx").on(t.transactionId)]);
+
 export type User = typeof users.$inferSelect;
 export type Client = typeof clients.$inferSelect;
 export type Supplier = typeof suppliers.$inferSelect;
@@ -1413,3 +1535,82 @@ export type Project = typeof projects.$inferSelect;
 export type Survey = typeof surveys.$inferSelect;
 export type Integration = typeof integrations.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;
+export const reportSchedules = mysqlTable("report_schedules", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  page: varchar("page", { length: 20 }).notNull(), // projects | clients | suppliers | api | finance | template
+  templateCode: varchar("template_code", { length: 12 }),
+  freq: varchar("freq", { length: 10 }).notNull(), // daily | weekly | monthly
+  day: int("day").notNull().default(1),
+  time: varchar("time", { length: 5 }).notNull(),
+  groups: varchar("groups", { length: 300 }).notNull().default(""),
+  emails: varchar("emails", { length: 500 }).notNull().default(""),
+  format: varchar("format", { length: 10 }).notNull(),
+  filters: varchar("filters", { length: 500 }).notNull().default("{}"),
+  rowsSent: int("rows_sent"),
+  active: boolean("active").notNull().default(true),
+  createdBy: int("created_by"),
+  lastRunAt: datetime("last_run_at", { mode: "date" }),
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+}, (t) => [index("rs_page_idx").on(t.page)]);
+export const exportTemplates = mysqlTable("export_templates", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  format: varchar("format", { length: 10 }).notNull(),
+  spec: varchar("spec", { length: 1000 }).notNull(),
+  createdBy: int("created_by"),
+  lastExportedAt: datetime("last_exported_at", { mode: "date" }),
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+});
+export const exportHistory = mysqlTable("export_history", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  templateCode: varchar("template_code", { length: 12 }),
+  scheduleCode: varchar("schedule_code", { length: 12 }),
+  page: varchar("page", { length: 20 }),
+  spec: varchar("spec", { length: 1000 }),
+  format: varchar("format", { length: 10 }).notNull(),
+  rowsCount: int("rows_count"),
+  status: varchar("status", { length: 12 }).notNull(), // Ready | Processing | Emailed | Failed
+  error: varchar("error", { length: 300 }),
+  recipients: varchar("recipients", { length: 500 }),
+  requestedBy: int("requested_by"),
+  requestedAt: datetime("requested_at", { mode: "date" }).notNull(),
+}, (t) => [index("eh_at_idx").on(t.requestedAt)]);
+export const supportTickets = mysqlTable("support_tickets", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  subject: varchar("subject", { length: 160 }).notNull(),
+  category: varchar("category", { length: 40 }).notNull(),
+  priority: varchar("priority", { length: 2 }).notNull(),
+  raisedBy: int("raised_by"),
+  raisedByName: varchar("raised_by_name", { length: 80 }).notNull(),
+  assignee: varchar("assignee", { length: 80 }).notNull(),
+  ref: varchar("ref", { length: 40 }),
+  impact: varchar("impact", { length: 300 }),
+  status: varchar("status", { length: 20 }).notNull(), // Open | In progress | Waiting on you | Resolved
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date" }).notNull(),
+}, (t) => [index("st_status_idx").on(t.status)]);
+export const supportTicketMessages = mysqlTable("support_ticket_messages", {
+  id: id(),
+  ticketId: int("ticket_id").notNull(),
+  authorId: int("author_id"),
+  authorName: varchar("author_name", { length: 80 }).notNull(),
+  body: text("body").notNull(),
+  fileName: varchar("file_name", { length: 200 }),
+  filePath: varchar("file_path", { length: 300 }),
+  fileMime: varchar("file_mime", { length: 100 }),
+  fileSize: int("file_size"),
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+}, (t) => [index("stm_ticket_idx").on(t.ticketId)]);
+export const helpArticleVotes = mysqlTable("help_article_votes", {
+  id: id(),
+  article: varchar("article", { length: 10 }).notNull(),
+  userId: int("user_id").notNull(),
+  helpful: boolean("helpful").notNull(),
+  createdAt: datetime("created_at", { mode: "date" }).notNull(),
+}, (t) => [uniqueIndex("hav_unique").on(t.article, t.userId)]);

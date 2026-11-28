@@ -31,9 +31,15 @@ import { MATCH_TYPES, loadDuplicates } from "@/lib/duplicates";
 import { loadSpeeding } from "@/lib/speeding";
 import { loadQualityEvents } from "@/lib/quality-events";
 import { loadBlocklist } from "@/lib/blocklist";
+import { loadFinanceDashboard } from "@/lib/finance-dashboard";
 import { SIGNALS, band } from "@/config/respondent-quality";
 import { METHODS, PACE, shares } from "@/config/allocation-policies";
 import { actionText, condsText, scopeText } from "@/config/routing-rules";
+import { loadTransactions } from "@/lib/finance-transactions";
+import { loadPayables } from "@/lib/supplier-payments";
+import { loadBilling } from "@/lib/client-billing";
+import { loadInvoices } from "@/lib/invoices";
+import { loadReconciliation } from "@/lib/reconciliation";
 
 /* CSV export for the list pages' Export button. Uses the same filters as the list (?q, ?type, …). */
 
@@ -89,6 +95,75 @@ const EXPORTS = {
       return [
         ["API Log ID", "Time", "Integration", "Integration ID", "Method", "Endpoint", "Category", "HTTP", "Latency (ms)", "Retries", "Max Attempts", "Retry Outcome", "Correlation ID", "Exception"],
         ...d.calls.map((c) => [c.ref, fmt.dateTime(c.at), c.integration, c.code, c.method, c.endpoint, c.category, c.http, c.latency, c.retries, c.attempts, outcomeLabel(c.outcome), c.correlation, c.exception]),
+      ];
+    },
+  },
+  /* finance-dashboard.php → CSV: revenue, cost and margin by client and supplier for the period */
+  "finance-summary": {
+    module: "finance" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadFinanceDashboard(sp);
+      const m = (r: number, c: number) => (r ? +(((r - c) / r) * 100).toFixed(1) : "");
+      return [
+        ["View", "Name", "HBG Completes", "Approved / Payable Completes", "Revenue", "Supplier Cost", "Gross Margin", "Margin %", "Period From", "Period To"],
+        ...d.byClient.map((c) => ["Client", c.name, c.rec, c.appr, +c.rev.toFixed(2), +c.cost.toFixed(2), +(c.rev - c.cost).toFixed(2), m(c.rev, c.cost), d.from, d.to]),
+        ...d.bySupplier.map((x) => ["Supplier", x.name, x.rec, x.rec - x.rej, +x.rev.toFixed(2), +x.cost.toFixed(2), +(x.rev - x.cost).toFixed(2), m(x.rev, x.cost), d.from, d.to]),
+      ];
+    },
+  },
+  /* transactions.php → CSV: every complete for the month and filters */
+  "finance-transactions": {
+    module: "finance" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadTransactions(sp, true);
+      return [
+        ["Transaction", "Completed", "Month", "Survey", "Client", "Supplier", "Respondent", "Client Review", "Fault", "Reason", "Client CPI", "Supplier CPI", "Revenue", "Cost", "Margin", "Revenue Adjustments", "Cost Adjustments", "Reconciliation", "Invoice", "Invoice No", "Supplier Payment"],
+        ...d.rows.map((r) => [r.code, fmt.dateTime(r.at), r.month, r.survey, r.client, r.supplier, r.respondent, r.review, r.fault ?? "", r.reason ?? "", r.cpi, r.scpi, +r.revenue.toFixed(2), +r.cost.toFixed(2), +(r.revenue - r.cost).toFixed(2), r.adjRev, r.adjCost, r.recon, r.invoice, r.invoiceNo ?? "", r.pay]),
+      ];
+    },
+  },
+  /* supplier-payments.php → CSV: payables for the filters */
+  "supplier-payables": {
+    module: "finance" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadPayables(sp);
+      return [
+        ["Payable", "Period", "Supplier", "Terms", "Method", "HBG Completes", "Payable Completes", "Amount", "Approved", "Pending Reconciliation", "Paid", "Supplier Invoice", "Invoice Amount", "Due", "Status", "Payment Reference", "Hold Reason"],
+        ...d.rows.map((p) => [p.code, p.month, p.supplier, `Net ${p.terms}`, p.method, p.completes, p.payCompletes, p.amount, p.approved, p.pending, p.paid, p.invoice?.ref ?? "", p.invoice?.amount ?? "", p.due, p.status, p.payRef, p.holdReason]),
+      ];
+    },
+  },
+  /* client-billing.php → CSV: billing periods for the filters */
+  "client-billing": {
+    module: "finance" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadBilling(sp);
+      return [
+        ["Client", "Period", "HBG Completes", "Client Approved", "Rejected", "Approved Revenue", "Reconciliation Status", "Invoice Reference", "PO", "Invoice Date", "Due", "Received", "Balance", "Invoice Status"],
+        ...d.rows.map((p) => [p.client, p.month, p.hbg, p.approved, p.rejected, p.amount, p.recon, p.invoice?.ref ?? "", p.invoice?.po ?? "", p.invoice?.issued ?? "", p.invoice?.due ?? "", p.paid, p.balance, p.status]),
+      ];
+    },
+  },
+  /* invoices.php → CSV: the invoice register for the filters */
+  "finance-invoices": {
+    module: "finance" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadInvoices(sp);
+      const T = { sale: "Client invoice", bill: "Supplier invoice", credit: "Credit note" };
+      return [
+        ["Document", "Reference", "Client or Supplier", "Period", "Dated", "Due", "Amount", "Expected", "Credit Notes", "Unpaid", "Match", "Payment", "Accounting", "Batch", "HBG Payable", "PO"],
+        ...d.rows.map((x) => [T[x.type], x.ref, x.partyName, x.month, x.date, x.due, x.amount, x.expected, x.credit, x.unpaid, x.match, x.payment, x.acc, x.batch, x.payableCode, x.po]),
+      ];
+    },
+  },
+  /* reconciliation.php → CSV: records for the filters */
+  "finance-reconciliation": {
+    module: "finance" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadReconciliation(sp);
+      return [
+        ["Record", "Survey", "Survey Name", "Client", "Period", "Client CPI", "HBG Completes", "Client Approved", "Rejected, Supplier Fault", "Rejected, Other", "Supplier Claimed", "Payable", "Revenue", "Cost", "Differences", "Status", "Owner", "Opened", "Client File", "Reconciled"],
+        ...d.rows.map((r) => [r.code, r.survey, r.name, r.client, r.month, r.cpi, r.t.hbg, r.t.hasFile ? r.t.appr : "", r.t.fault, r.t.other, r.t.claimed, r.t.payable, r.t.rev, r.t.cost, r.differences.join("; "), r.status, r.owner, r.opened.slice(0, 10), r.file.slice(0, 10), r.closed.slice(0, 10)]),
       ];
     },
   },

@@ -14,6 +14,7 @@ import { seedRespondents } from "./respondents";
 import { seedDuplicates } from "./duplicates";
 import { seedQualityEvents } from "./quality-events";
 import { seedBlocklistExtra } from "./blocklist-extra";
+import { seedFinance } from "./finance";
 import { estimateFeasibility } from "../lib/feasibility";
 import { buildPerformanceRows } from "./seed-performance";
 import { DEMO_CLIENT_MAPS, DEMO_SUPPLIER_PROFILES } from "../config/targeting";
@@ -23,6 +24,8 @@ import { rechain } from "../lib/audit-chain";
 import { seedSystemSettings } from "./seed-settings";
 import { API_SETTINGS_SEED_SQL } from "./seed-api-settings";
 import { buildActivityRows, type ActAllocation } from "./seed-activity";
+import { seedExportCenter } from "./export-center";
+import { seedHelp } from "./help";
 
 /** Local dev password for every seeded user (override with SEED_PASSWORD). */
 const PASSWORD = process.env.SEED_PASSWORD ?? "HbgConnect@2026";
@@ -189,7 +192,7 @@ async function main() {
     const supplierId = i + 1;
     rates.push({ supplierId, rateType: "default_cpi", scope: "Global", rate: Math.round(cpi * 93) / 100, currency, effectiveFrom: new Date("2026-01-01"), effectiveTo: new Date("2026-06-30"), status: "expired" });
     rates.push({ supplierId, rateType: "default_cpi", scope: "Global", rate: cpi, currency, effectiveFrom: new Date("2026-07-01"), status: "active" });
-    markets.split(/s*,s*/).filter((m) => m !== "Global").slice(0, 2).forEach((m, k) =>
+    markets.split(/\s*,\s*/).filter((m) => m !== "Global").slice(0, 2).forEach((m, k) =>
       rates.push({ supplierId, rateType: "country_cpi", scope: m, rate: Math.round(cpi * (k ? 107 : 112)) / 100, currency, effectiveFrom: new Date("2026-08-01"), status: "active" }));
   });
   await db.insert(s.supplierRates).values(rates);
@@ -469,7 +472,7 @@ async function main() {
   const feas: (typeof s.feasibilityRequests.$inferInsert)[] = [];
   supSeed.forEach(([, , , markets, , apiHealth, cpi], i) => {
     for (let k = 0; k < 7; k++) {
-      const list = markets.split(/s*,s*/).filter((m) => m !== "Global");
+      const list = markets.split(/\s*,\s*/).filter((m) => m !== "Global");
       const r = { requiredN: pick([300, 500, 800, 1000, 1500, 2500]), ir: pick([15, 25, 40, 60, 75]), loi: pick([8, 10, 12, 15, 20, 25]),
         country: rand() > 0.2 && list.length ? pick(list) : pick(["US", "UK", "DE", "IN", "CA"]), device: pick(["Any", "Any", "Mobile", "Desktop"]), criteriaCount: pick([1, 2, 2, 3]) };
       const res = estimateFeasibility({ dailyCapacity: ri(4, 40) * 100, markets, desktop: true, mobile: true, tablet: true, qualityScore: ri(840, 985) / 10, apiHealth, conversionPct: ri(180, 380) / 10, baseCpi: cpi }, r);
@@ -515,6 +518,10 @@ async function main() {
   for (const q of readFileSync(new URL("./alerts.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
   /* alert-history.php: 90 days of closed alerts */
   for (const q of readFileSync(new URL("./alert-history.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* report-schedules: scheduled deliveries shared by the Reports pages and the Export Center */
+  for (const q of readFileSync(new URL("./report-schedules.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  await seedExportCenter(db);
+  await seedHelp(db);
   /* api-exceptions.php: retry attempts and outcome of each failed call, by error category retry policy */
   for (const q of readFileSync(new URL("./api-retries.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
   /* integration-failures.php: outages and sync jobs (after api_errors, which outages link to) */
@@ -528,6 +535,8 @@ async function main() {
   for (const q of readFileSync(new URL("./routing-rules.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
   /* allocation-rules.php: allocation policies and the surveys they apply to */
   for (const q of readFileSync(new URL("./allocation-policies.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* finance: reconciliation, invoices and payables from the performance data */
+  await seedFinance(db);
   /* routing-history.php: 7 days of routing decisions from the live surveys, allocations and rules above */
   await seedRoutingDecisions(db);
   /* quality-dashboard.php: supplier quality actions and the review state of respondent checks */
