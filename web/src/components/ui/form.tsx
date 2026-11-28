@@ -32,7 +32,7 @@ export function InputGroup({ addon, className, ...props }: React.ComponentProps<
 /* .custom-switch: green when on */
 export function Switch({ label, className, ...props }: Omit<React.ComponentProps<"input">, "type"> & { label: React.ReactNode }) {
   return (
-    <label className={cn("inline-flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold text-heading", className)}>
+    <label className={cn("relative inline-flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold text-heading", className)}>
       <input type="checkbox" className="peer sr-only" {...props} />
       <span className="relative h-[18px] w-8 shrink-0 rounded-full border border-[#adb5bd] bg-white transition after:absolute after:left-[2px] after:top-[2px] after:size-3 after:rounded-full after:bg-[#adb5bd] after:transition peer-checked:border-focus peer-checked:bg-focus peer-checked:after:translate-x-[14px] peer-checked:after:bg-white peer-focus-visible:ring-[0.15rem] peer-focus-visible:ring-focus/25" />
       {label}

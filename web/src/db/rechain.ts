@@ -3,13 +3,14 @@ import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import * as s from "./schema";
+import { utcSessions } from "./utc";
 import { rechain, verifyChain } from "../lib/audit-chain";
 
 config({ path: ".env.local" });
 config();
 
 async function main() {
-  const pool = mysql.createPool({ uri: process.env.DATABASE_URL! });
+  const pool = utcSessions(mysql.createPool({ uri: process.env.DATABASE_URL! }));
   const db = drizzle(pool, { schema: s, mode: "default" });
   await rechain(db);
   console.log(await verifyChain(db));

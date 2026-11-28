@@ -8,6 +8,12 @@ import mysql from "mysql2/promise";
 import bcrypt from "bcryptjs";
 import { sql } from "drizzle-orm";
 import * as s from "./schema";
+import { utcSessions } from "./utc";
+import { seedRoutingDecisions } from "./routing-decisions";
+import { seedRespondents } from "./respondents";
+import { seedDuplicates } from "./duplicates";
+import { seedQualityEvents } from "./quality-events";
+import { seedBlocklistExtra } from "./blocklist-extra";
 import { estimateFeasibility } from "../lib/feasibility";
 import { buildPerformanceRows } from "./seed-performance";
 import { DEMO_CLIENT_MAPS, DEMO_SUPPLIER_PROFILES } from "../config/targeting";
@@ -30,14 +36,14 @@ const daysFromNow = (d: number) => new Date(Date.now() + d * 86400000);
 const pad = (n: number, w = 6) => String(n).padStart(w, "0");
 
 async function main() {
-  const pool = mysql.createPool({ uri: process.env.DATABASE_URL!, connectionLimit: 4 });
+  const pool = utcSessions(mysql.createPool({ uri: process.env.DATABASE_URL!, connectionLimit: 4 }));
   const db = drizzle(pool, { schema: s, mode: "default" });
 
   const tables = [
     "roles", "users", "organizations", "ip_allowlist", "webhook_configs", "alert_rules", "master_data", "hbg_entities", "org_contacts", "org_documents", "org_onboarding", "settings", "audit_logs", "clients", "suppliers", "supplier_rates", "supplier_documents", "feasibility_requests", "supplier_performance_daily", "supplier_activities", "api_credentials",
     "projects", "surveys", "survey_qualifications", "survey_quotas", "survey_suppliers", "allocation_changes", "survey_cpi_history", "user_roles", "survey_supplier_exclusions", "custom_qualifications", "integrations",
     "field_mappings", "integration_endpoints", "webhooks", "api_logs", "routing_rules", "routing_events", "respondent_checks",
-    "blocklist", "transactions", "invoices", "alerts",
+    "blocklist", "transactions", "invoices", "alerts", "alert_events", "routing_rule_versions", "allocation_policies", "supplier_quality_actions", "allocation_exceptions", "allocation_exception_events",
   ];
   await db.execute(sql`SET FOREIGN_KEY_CHECKS = 0`);
   for (const t of tables) await db.execute(sql.raw(`TRUNCATE TABLE \`${t}\``));
@@ -376,11 +382,6 @@ async function main() {
   await db.insert(s.routingRules).values([
     { kind: "exclusion", name: "Acme Corporation blocks Mobile Pulse", priority: 50, conditions: "client = Acme Corporation", action: "Commercial agreement: Acme Corporation does not accept Mobile Pulse traffic", targetSupplierId: 5, status: "active" },
     { kind: "exclusion", name: "Insight Research Group blocks Opinion Outpost Partners", priority: 50, conditions: "client = Insight Research Group", action: "Client blocks panels without double opt-in", targetSupplierId: 9, status: "active" },
-    { kind: "routing", name: "Block high-risk countries mismatch", priority: 10, conditions: "geo_ip.country != survey.country", action: "Terminate (geo mismatch)", status: "active" },
-    { kind: "routing", name: "Prefer HBG Panel for India", priority: 20, conditions: "survey.country = IN", action: "Route to supplier first", targetSupplierId: 8, status: "active" },
-    { kind: "routing", name: "Low IR to premium panels", priority: 30, conditions: "survey.ir < 10", action: "Route to Panel Provider types", status: "active" },
-    { kind: "routing", name: "Mobile-only surveys", priority: 40, conditions: "survey.device = Mobile only", action: "Route to supplier first", targetSupplierId: 5, status: "paused" },
-    { kind: "routing", name: "Quality score floor", priority: 5, conditions: "respondent.quality_score < 80", action: "Reject respondent", status: "active" },
     { kind: "allocation", name: "Cap any supplier at 50%", priority: 10, conditions: "all live surveys", action: "Max allocation 50%", status: "active" },
     { kind: "allocation", name: "Margin guard", priority: 20, conditions: "supplier.cpi > survey.cpi * 0.75", action: "Exclude supplier", status: "active" },
     { kind: "allocation", name: "Rebalance on low conversion", priority: 30, conditions: "supplier.conversion < 15% (last 2h)", action: "Reduce allocation by 50%", status: "active" },
@@ -510,8 +511,41 @@ async function main() {
   for (const q of readFileSync(new URL("./credential-refs.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
   /* mapping.php: partner value mappings per integration (with seeded unmapped / conflict / invalid examples) */
   for (const q of readFileSync(new URL("./value-mappings.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT"))) await db.execute(sql.raw(q));
+  /* critical-alerts.php: alert types, rules, acknowledgement / resolution details, more sample alerts and their activity */
+  for (const q of readFileSync(new URL("./alerts.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
+  /* alert-history.php: 90 days of closed alerts */
+  for (const q of readFileSync(new URL("./alert-history.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* api-exceptions.php: retry attempts and outcome of each failed call, by error category retry policy */
+  for (const q of readFileSync(new URL("./api-retries.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT") && !x.startsWith("ALTER"))) await db.execute(sql.raw(q));
+  /* integration-failures.php: outages and sync jobs (after api_errors, which outages link to) */
+  const integrationFailuresSql = readFileSync(new URL("./integration-failures.sql", import.meta.url), "utf8");
   /* api-errors.php: error records grouped by integration and error code, built from api_logs and failed webhooks */
   for (const q of readFileSync(new URL("./api-errors.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT"))) await db.execute(sql.raw(q));
+  for (const q of integrationFailuresSql.split(/;\s*\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("SELECT"))) await db.execute(sql.raw(q));
+  /* traffic-distribution.php: 30 days of routing events on live and paused allocations, relative to now */
+  await db.execute(sql.raw(readFileSync(new URL("./routing-traffic.sql", import.meta.url), "utf8").trim().replace(/;$/, "")));
+  /* routing-rules.php: typed routing rules with conditions, scope, schedule and versions */
+  for (const q of readFileSync(new URL("./routing-rules.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* allocation-rules.php: allocation policies and the surveys they apply to */
+  for (const q of readFileSync(new URL("./allocation-policies.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* routing-history.php: 7 days of routing decisions from the live surveys, allocations and rules above */
+  await seedRoutingDecisions(db);
+  /* quality-dashboard.php: supplier quality actions and the review state of respondent checks */
+  for (const q of readFileSync(new URL("./quality.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* fraud-dashboard.php: fraud rules with 60 days of hits from the performance data, risk sources and partners */
+  for (const q of readFileSync(new URL("./fraud.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* respondent-quality.php: respondents with 60 days of sessions (after the blocklist, which exclusions are added to) */
+  await seedRespondents(db);
+  /* duplicate-detection.php: 30 days of duplicate clusters and their attempts */
+  await seedDuplicates(db);
+  /* suspicious-activity.php: 30 days of quality events and the review queue */
+  await seedQualityEvents(db);
+  /* blocklist.php: list and scope columns, more entries, allowlist, history and 60 days of hits (after every page that adds entries) */
+  await seedBlocklistExtra(db);
+  /* speeding-detection.php: speeding rules and 90 days of speeding completes from the performance data */
+  for (const q of readFileSync(new URL("./speeding.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
+  /* allocation-exceptions.php: session and allocation exceptions with their activity */
+  for (const q of readFileSync(new URL("./allocation-exceptions.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
   /* audit-logs.php Log Integrity: chain the seeded audit entries */
   await rechain(db);
   console.log(`Sign in with admin@hbgconnect.test (password from SEED_PASSWORD or the default in src/db/seed.ts).`);

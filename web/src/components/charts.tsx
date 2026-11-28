@@ -102,12 +102,13 @@ export function AreaChartBox({ data, x, series, height = 260, stacked }: { data:
   return <ChartCanvas type="line" data={lineData(data, x, series, true)} options={options} height={height} />;
 }
 
-export function BarChartBox({ data, x, series, height = 260, stacked, horizontal }: { data: Datum[]; x: string; series: Series[]; height?: number; stacked?: boolean; horizontal?: boolean }) {
+/** logScale: logarithmic value axis, for counts that differ by orders of magnitude (zeros are left out) */
+export function BarChartBox({ data, x, series, height = 260, stacked, horizontal, logScale }: { data: Datum[]; x: string; series: Series[]; height?: number; stacked?: boolean; horizontal?: boolean; logScale?: boolean }) {
   const chartData: ChartData<"bar"> = {
     labels: data.map((d) => d[x]),
     datasets: series.map((s, i) => ({
       label: s.label,
-      data: data.map((d) => Number(d[s.key] ?? 0)),
+      data: data.map((d) => { const v = Number(d[s.key] ?? 0); return logScale && v <= 0 ? (null as unknown as number) : v; }),
       backgroundColor: color(s, i),
       borderRadius: 2,
       barPercentage: 0.72,
@@ -120,7 +121,9 @@ export function BarChartBox({ data, x, series, height = 260, stacked, horizontal
     plugins: { ...COMMON_OPTIONS.plugins, legend: legend(series.length) },
     scales: {
       x: { ...COMMON_OPTIONS.scales.x, stacked, ticks: horizontal ? TICK : COMMON_OPTIONS.scales.x.ticks },
-      y: { ...COMMON_OPTIONS.scales.y, stacked, beginAtZero: true },
+      y: logScale
+        ? { ...COMMON_OPTIONS.scales.y, type: "logarithmic", stacked, ticks: { ...TICK, callback: (v: string | number) => ([1, 10, 100, 1000, 10000, 100000, 1000000].includes(Number(v)) ? Number(v).toLocaleString("en-US") : "") } }
+        : { ...COMMON_OPTIONS.scales.y, stacked, beginAtZero: true },
     },
   };
   return <ChartCanvas type="bar" data={chartData} options={options} height={height} />;

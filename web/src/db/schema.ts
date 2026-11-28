@@ -441,6 +441,7 @@ export const surveys = mysqlTable(
     quotaVersion: int("quota_version").notNull().default(1),
     allocationRules: jsonText<AllocationRules>("allocation_rules"), // supplier-eligibility.php: splitting, minimum margin, quality
     allocationVersion: int("allocation_version").notNull().default(1),
+    allocationPolicyId: int("allocation_policy_id"), // allocation-rules.php: the policy applied (null = default policy)
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -822,6 +823,9 @@ export const apiLogs = mysqlTable(
     latencyMs: int("latency_ms").notNull(),
     errorType: varchar("error_type", { length: 60 }),
     retryCount: int("retry_count").notNull().default(0),
+    retryOutcome: varchar("retry_outcome", { length: 15 }), // recovered | retrying | failed | not_retried | replayed (failed calls only)
+    replayedAt: datetime("replayed_at", { mode: "date" }),
+    replayedBy: int("replayed_by"),
     correlationId: varchar("correlation_id", { length: 20 }), // traces one request across HBG and the partner
     createdAt: createdAt(),
   },
@@ -830,15 +834,27 @@ export const apiLogs = mysqlTable(
 
 /* ----------------------------------------------------------- Routing */
 
+export type RuleCond = [string, string, string];
+export type RuleScope = { clients: number[]; surveys: number[]; suppliers: number[] };
+export type RuleSettings = { boost?: number; mode?: string; cap?: number; per?: string; margin?: number; quality?: number; then?: string; tries?: number; survey?: number | null };
 export const routingRules = mysqlTable("routing_rules", {
   id: id(),
-  kind: varchar("kind", { length: 20 }).notNull(), // routing | allocation
+  code: varchar("code", { length: 12 }), // routing-rules.php: RR-0001
+  kind: varchar("kind", { length: 20 }).notNull(), // routing | allocation | exclusion
+  ruleType: varchar("rule_type", { length: 20 }), // routing: Eligibility | Exclusion | Priority | Allocation | Traffic Cap | Commercial | Quality | Fallback
   name: varchar("name", { length: 160 }).notNull(),
   priority: int("priority").notNull().default(100),
   conditions: varchar("conditions", { length: 500 }).notNull(),
   action: varchar("action", { length: 200 }).notNull(),
+  conds: jsonText<RuleCond[]>("conds"),
+  settings: jsonText<RuleSettings>("settings"),
+  scope: jsonText<RuleScope>("scope"),
+  startDate: date("start_date", { mode: "string" }),
+  endDate: date("end_date", { mode: "string" }),
+  version: int("version").notNull().default(1),
+  updatedBy: int("updated_by"),
   targetSupplierId: int("target_supplier_id"),
-  status: varchar("status", { length: 20 }).notNull().default("active"),
+  status: varchar("status", { length: 20 }).notNull().default("active"), // routing: active | inactive | deleted
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -874,6 +890,9 @@ export const respondentChecks = mysqlTable(
     details: varchar("details", { length: 300 }),
     ipAddress: varchar("ip_address", { length: 45 }),
     country: varchar("country", { length: 8 }),
+    reviewStatus: varchar("review_status", { length: 20 }), // quality review queue: Pending | Confirmed | Cleared (null = passed)
+    reviewedBy: int("reviewed_by"),
+    reviewedAt: datetime("reviewed_at", { mode: "date" }),
     createdAt: createdAt(),
   },
   (t) => [index("check_type_idx").on(t.checkType, t.createdAt)],
@@ -881,15 +900,39 @@ export const respondentChecks = mysqlTable(
 
 export const blocklist = mysqlTable("blocklist", {
   id: id(),
-  type: varchar("type", { length: 20 }).notNull(), // ip | respondent | device | email_domain
+  type: varchar("type", { length: 20 }).notNull(), // ip | range | asn | device | respondent | pid | email_domain
   value: varchar("value", { length: 190 }).notNull(),
   reason: varchar("reason", { length: 300 }).notNull(),
   source: varchar("source", { length: 20 }).notNull().default("manual"),
-  status: varchar("status", { length: 20 }).notNull().default("active"),
+  status: varchar("status", { length: 20 }).notNull().default("active"), // active | expired | removed
   expiresAt: datetime("expires_at", { mode: "date" }),
   createdById: int("created_by_id"),
   createdAt: createdAt(),
+  /* blocklist.php: block or allow list, scope, allowlist skips and removal */
+  list: varchar("list", { length: 10 }).notNull().default("block"), // block | allow
+  label: varchar("label", { length: 120 }),
+  scope: varchar("scope", { length: 10 }).notNull().default("global"), // global | supplier | client
+  supplierId: int("supplier_id"),
+  clientId: int("client_id"),
+  skips: varchar("skips", { length: 20 }), // allowlist: all | ip | velocity | device
+  removedAt: datetime("removed_at", { mode: "date" }),
+  removedBy: int("removed_by"),
+  removalReason: varchar("removal_reason", { length: 300 }),
 });
+export const blocklistHistory = mysqlTable("blocklist_history", {
+  id: id(),
+  entryId: int("entry_id").notNull(),
+  at: datetime("at", { mode: "date" }).notNull(),
+  userId: int("user_id"),
+  text: varchar("text", { length: 300 }).notNull(),
+}, (t) => [index("bh_entry_idx").on(t.entryId)]);
+export const blocklistHits = mysqlTable("blocklist_hits", {
+  id: id(),
+  entryId: int("entry_id").notNull(),
+  day: date("day", { mode: "string" }).notNull(),
+  hits: int("hits").notNull(),
+  supplierId: int("supplier_id"),
+}, (t) => [index("bhit_day_idx").on(t.day), index("bhit_entry_idx").on(t.entryId)]);
 
 /* ----------------------------------------------------------- Finance */
 
@@ -933,6 +976,8 @@ export const alerts = mysqlTable(
     id: id(),
     severity: varchar("severity", { length: 20 }).notNull(), // critical | high | medium | low
     category: varchar("category", { length: 30 }).notNull(), // system | api_exception | integration_failure | allocation_exception
+    alertType: varchar("alert_type", { length: 20 }).notNull().default("API"), // API | Project | Quota | Supplier | Financial
+    ruleId: int("rule_id"), // alert_rules row that raised it
     title: varchar("title", { length: 200 }).notNull(),
     message: varchar("message", { length: 500 }).notNull(),
     entityType: varchar("entity_type", { length: 40 }),
@@ -940,6 +985,11 @@ export const alerts = mysqlTable(
     status: varchar("status", { length: 20 }).notNull().default("open"), // open | acknowledged | resolved
     ownerId: int("owner_id"),
     resolvedAt: datetime("resolved_at", { mode: "date" }),
+    acknowledgedBy: int("acknowledged_by"),
+    acknowledgedAt: datetime("acknowledged_at", { mode: "date" }),
+    resolvedBy: int("resolved_by"),
+    resolutionNote: varchar("resolution_note", { length: 500 }),
+    escalations: int("escalations").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [index("alert_status_idx").on(t.status, t.category)],
@@ -1014,6 +1064,346 @@ export const valueMappings = mysqlTable(
     updatedAt: datetime("updated_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`),
   },
   (t) => [index("vmap_lookup").on(t.integrationId, t.mapType, t.externalKey, t.externalValue)],
+);
+
+/** critical-alerts.php Activity: notes, assignments and escalations on an alert (null user = System) */
+export const alertEvents = mysqlTable(
+  "alert_events",
+  {
+    id: id(),
+    alertId: int("alert_id").notNull(),
+    userId: int("user_id"),
+    note: varchar("note", { length: 600 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("alertev_alert_idx").on(t.alertId)],
+);
+
+/** integration-failures.php Outages: times an integration could not be reached at all (ended_at null = ongoing) */
+export const integrationOutages = mysqlTable(
+  "integration_outages",
+  {
+    id: id(),
+    integrationId: int("integration_id").notNull(),
+    startedAt: datetime("started_at", { mode: "date" }).notNull(),
+    endedAt: datetime("ended_at", { mode: "date" }),
+    callsFailed: int("calls_failed").notNull().default(0),
+    cause: varchar("cause", { length: 300 }).notNull(),
+    apiErrorId: int("api_error_id"),
+  },
+  (t) => [index("outage_started_idx").on(t.startedAt)],
+);
+
+/** integration-failures.php Sync Jobs: scheduled survey / quota / status syncs and supplier pushes */
+export const syncJobs = mysqlTable("sync_jobs", {
+  id: id(),
+  integrationId: int("integration_id").notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  endpoint: varchar("endpoint", { length: 200 }).notNull(),
+  schedule: varchar("schedule", { length: 60 }).notNull(),
+  everyMin: int("every_min").notNull(),
+  lastRunAt: datetime("last_run_at", { mode: "date" }),
+  lastRunBy: int("last_run_by"), // set when run by hand
+  lastNote: varchar("last_note", { length: 300 }),
+});
+
+/** allocation-exceptions.php: respondent sessions and allocations that need a decision */
+export const allocationExceptions = mysqlTable(
+  "allocation_exceptions",
+  {
+    id: id(),
+    code: varchar("code", { length: 20 }).notNull().unique(),
+    category: varchar("category", { length: 40 }).notNull(),
+    severity: varchar("severity", { length: 10 }).notNull(),
+    surveyId: int("survey_id"),
+    supplierId: int("supplier_id"),
+    title: varchar("title", { length: 200 }).notNull(),
+    message: varchar("message", { length: 600 }).notNull(),
+    sessionRef: varchar("session_ref", { length: 30 }),
+    txnRef: varchar("txn_ref", { length: 30 }),
+    respondentRef: varchar("respondent_ref", { length: 40 }),
+    device: varchar("device", { length: 20 }),
+    country: varchar("country", { length: 8 }),
+    attempt: int("attempt").notNull().default(1), // 2 = routed by fallback
+    enteredAt: datetime("entered_at", { mode: "date" }),
+    trace: jsonText<[number, string][]>("trace"), // [minutes after entry, step]
+    ownerId: int("owner_id"),
+    status: varchar("status", { length: 20 }).notNull().default("Open"), // Open | Waiting on Client | Resolved
+    finalStatus: varchar("final_status", { length: 30 }),
+    decision: varchar("decision", { length: 60 }),
+    resolvedBy: int("resolved_by"),
+    resolvedAt: datetime("resolved_at", { mode: "date" }),
+    raisedAt: datetime("raised_at", { mode: "date" }).notNull(),
+  },
+  (t) => [index("aex_raised_idx").on(t.raisedAt)],
+);
+
+export const allocationExceptionEvents = mysqlTable(
+  "allocation_exception_events",
+  {
+    id: id(),
+    exceptionId: int("exception_id").notNull(),
+    userId: int("user_id"), // null = System
+    note: varchar("note", { length: 600 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("aex_event_idx").on(t.exceptionId)],
+);
+
+/** routing-rules.php Rule History: every version of a routing rule */
+export const routingRuleVersions = mysqlTable(
+  "routing_rule_versions",
+  {
+    id: id(),
+    ruleId: int("rule_id").notNull(),
+    version: int("version").notNull(),
+    userId: int("user_id"),
+    changeText: varchar("change_text", { length: 600 }).notNull(),
+    note: varchar("note", { length: 500 }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("rrv_rule_idx").on(t.ruleId)],
+);
+
+/** allocation-rules.php: reusable traffic-split policies with guardrails and pacing */
+export type PolicySplit = { sup: number; pct: number; priority: number; cap: number | null };
+export type PolicyPerf = { conv: number; window: number; min: number; floor: number; ceil: number };
+export type PolicyCommercial = { margin: number; maxCpi: number; cost: number | null };
+export type PolicyPacing = { mode: string; hourly: number | null; supplier: boolean };
+export type PolicyScope = { clients: number[]; countries: string[] };
+export const allocationPolicies = mysqlTable("allocation_policies", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  name: varchar("name", { length: 160 }).notNull(),
+  method: varchar("method", { length: 20 }).notNull(), // fixed | priority | even | performance
+  isDefault: boolean("is_default").notNull().default(false),
+  splits: jsonText<PolicySplit[]>("splits").notNull(),
+  perf: jsonText<PolicyPerf>("perf").notNull(),
+  commercial: jsonText<PolicyCommercial>("commercial").notNull(),
+  pacing: jsonText<PolicyPacing>("pacing").notNull(),
+  scope: jsonText<PolicyScope>("scope").notNull(),
+  startDate: date("start_date", { mode: "string" }),
+  endDate: date("end_date", { mode: "string" }),
+  status: varchar("status", { length: 20 }).notNull().default("active"), // active | inactive | deleted
+  version: int("version").notNull().default(1),
+  updatedBy: int("updated_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** routing-history.php: one routing decision per respondent session, with its rule trace and survey attempts */
+export type DecisionStep = { stage: string; text: string; rule: string; res: string };
+export type DecisionAttempt = { surveyId: number; code: string; name: string; client: string; score: number; ok: boolean; text: string };
+export const routingDecisions = mysqlTable(
+  "routing_decisions",
+  {
+    id: id(),
+    sessionRef: varchar("session_ref", { length: 30 }).notNull(),
+    txnRef: varchar("txn_ref", { length: 30 }).notNull(),
+    respondentRef: varchar("respondent_ref", { length: 40 }).notNull(),
+    supplierId: int("supplier_id").notNull(),
+    country: varchar("country", { length: 8 }).notNull(),
+    language: varchar("language", { length: 60 }).notNull(),
+    device: varchar("device", { length: 20 }).notNull(),
+    outcome: varchar("outcome", { length: 20 }).notNull(), // Routed | Fallback | No Match | Blocked
+    finalStatus: varchar("final_status", { length: 30 }).notNull(),
+    surveyId: int("survey_id"),
+    loiMin: int("loi_min"),
+    ms: int("ms").notNull(),
+    steps: jsonText<DecisionStep[]>("steps").notNull(),
+    attempts: jsonText<DecisionAttempt[]>("attempts").notNull(),
+    reasons: jsonText<string[]>("reasons").notNull(),
+    createdAt: datetime("created_at", { mode: "date" }).notNull(),
+  },
+  (t) => [index("rd_created_idx").on(t.createdAt), index("rd_session_idx").on(t.sessionRef)],
+);
+
+/** quality-dashboard.php: quality actions on a supplier; the latest one is its current state */
+export const supplierQualityActions = mysqlTable(
+  "supplier_quality_actions",
+  {
+    id: id(),
+    supplierId: int("supplier_id").notNull(),
+    action: varchar("action", { length: 20 }).notNull(), // Warning | Capped | Suspended | Escalated | Normal
+    cap: int("cap"),
+    reason: varchar("reason", { length: 500 }).notNull(),
+    userId: int("user_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sqa_supplier_idx").on(t.supplierId, t.createdAt)],
+);
+
+/** fraud-dashboard.php: detection rules, their daily hits per supplier, top risk sources and security partners */
+export const fraudRules = mysqlTable("fraud_rules", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  layer: varchar("layer", { length: 20 }).notNull(), // duplicate | ip | device | velocity | bot | partner
+  severity: varchar("severity", { length: 10 }).notNull(),
+  action: varchar("action", { length: 10 }).notNull(), // Block | Flag | Score
+  param: decimal("param", { precision: 10, scale: 1, mode: "number" }),
+  unit: varchar("unit", { length: 20 }),
+  minValue: int("min_value"),
+  maxValue: int("max_value"),
+  text: varchar("text", { length: 200 }).notNull(), // {p} = threshold
+  share: decimal("share", { precision: 4, scale: 2, mode: "number" }).notNull().default(1),
+  fpPct: decimal("fp_pct", { precision: 5, scale: 1, mode: "number" }).notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  offSince: date("off_since", { mode: "string" }),
+  version: int("version").notNull().default(1),
+  updatedBy: int("updated_by"),
+  updatedAt: datetime("updated_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const fraudRuleDaily = mysqlTable(
+  "fraud_rule_daily",
+  {
+    id: id(),
+    day: date("day", { mode: "string" }).notNull(),
+    ruleId: int("rule_id").notNull(),
+    supplierId: int("supplier_id").notNull(),
+    hits: int("hits").notNull().default(0),
+    cleared: int("cleared").notNull().default(0), // flagged cases cleared on review (false positives)
+  },
+  (t) => [index("frd_day_idx").on(t.day, t.ruleId)],
+);
+export const fraudSources = mysqlTable("fraud_sources", {
+  id: id(),
+  type: varchar("type", { length: 20 }).notNull(),
+  value: varchar("value", { length: 120 }).notNull(),
+  supplierId: int("supplier_id").notNull(),
+  layer: varchar("layer", { length: 20 }).notNull(),
+  attempts7d: int("attempts_7d").notNull(),
+  avgRisk: int("avg_risk").notNull(),
+  blocklistType: varchar("blocklist_type", { length: 20 }).notNull(),
+});
+export const fraudPartners = mysqlTable("fraud_partners", {
+  id: id(),
+  name: varchar("name", { length: 120 }).notNull(),
+  role: varchar("role", { length: 200 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  latencyMs: int("latency_ms").notNull(),
+  failPct: decimal("fail_pct", { precision: 4, scale: 1, mode: "number" }).notNull(),
+  mode: varchar("mode", { length: 20 }).notNull(),
+  note: varchar("note", { length: 300 }).notNull(),
+});
+
+/** respondent-quality.php: respondents and their survey sessions; the quality score comes from the session signals */
+export const respondents = mysqlTable(
+  "respondents",
+  {
+    id: id(),
+    code: varchar("code", { length: 20 }).notNull().unique(),
+    pid: varchar("pid", { length: 40 }).notNull(),
+    supplierId: int("supplier_id").notNull(),
+    country: varchar("country", { length: 8 }).notNull(),
+    device: varchar("device", { length: 20 }).notNull(),
+    firstSeen: date("first_seen", { mode: "string" }).notNull(),
+    status: varchar("status", { length: 20 }).notNull().default("Active"), // Active | Watch | Excluded
+    statusScope: varchar("status_scope", { length: 160 }),
+    excludedUntil: date("excluded_until", { mode: "string" }),
+    statusBy: int("status_by"),
+    statusAt: datetime("status_at", { mode: "date" }),
+    blocklistId: int("blocklist_id"),
+  },
+  (t) => [index("resp_supplier_idx").on(t.supplierId)],
+);
+export const respondentSessions = mysqlTable(
+  "respondent_sessions",
+  {
+    id: id(),
+    respondentId: int("respondent_id").notNull(),
+    surveyId: int("survey_id").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    outcome: varchar("outcome", { length: 20 }).notNull(),
+    loiMin: int("loi_min"),
+    medianLoi: int("median_loi").notNull(),
+    flags: varchar("flags", { length: 120 }).notNull().default(""), // speeding,straight,attention,openend,rejection,security
+  },
+  (t) => [index("rs_resp_idx").on(t.respondentId), index("rs_day_idx").on(t.day)],
+);
+
+/** duplicate-detection.php: entries linked by the same respondent, PID, device, IP or session */
+export const duplicateClusters = mysqlTable("duplicate_clusters", {
+  id: id(),
+  code: varchar("code", { length: 12 }).notNull().unique(),
+  matchType: varchar("match_type", { length: 20 }).notNull(), // respondent | pid | device | ip | session
+  matchKey: varchar("match_key", { length: 80 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("Open"), // Open | Reviewed | Blocklisted
+  statusBy: int("status_by"),
+  statusAt: datetime("status_at", { mode: "date" }),
+  statusReason: varchar("status_reason", { length: 300 }),
+  blocklistId: int("blocklist_id"),
+});
+export const duplicateAttempts = mysqlTable(
+  "duplicate_attempts",
+  {
+    id: id(),
+    clusterId: int("cluster_id").notNull(),
+    at: datetime("at", { mode: "date" }).notNull(),
+    supplierId: int("supplier_id").notNull(),
+    surveyId: int("survey_id").notNull(),
+    pid: varchar("pid", { length: 40 }).notNull(),
+    ip: varchar("ip", { length: 45 }).notNull(),
+    device: varchar("device", { length: 60 }).notNull(),
+    result: varchar("result", { length: 20 }).notNull(), // Allowed | Blocked | Flagged
+  },
+  (t) => [index("da_cluster_idx").on(t.clusterId), index("da_at_idx").on(t.at)],
+);
+
+/** speeding-detection.php: per-survey speeding limits (else the defaults in settings) and the completes that sped */
+export const speedingOverrides = mysqlTable("speeding_overrides", {
+  surveyId: int("survey_id").primaryKey(),
+  flagPct: int("flag_pct").notNull(),
+  rejectPct: int("reject_pct").notNull(),
+  setBy: int("set_by"),
+  setAt: datetime("set_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const speedingCompletes = mysqlTable(
+  "speeding_completes",
+  {
+    id: id(),
+    respondentRef: varchar("respondent_ref", { length: 20 }).notNull(),
+    surveyId: int("survey_id").notNull(),
+    supplierId: int("supplier_id").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    atTime: varchar("at_time", { length: 5 }).notNull(),
+    loiMin: decimal("loi_min", { precision: 5, scale: 1, mode: "number" }).notNull(),
+    medianLoi: decimal("median_loi", { precision: 5, scale: 1, mode: "number" }).notNull(),
+    ratio: decimal("ratio", { precision: 5, scale: 3, mode: "number" }).notNull(),
+    straightlined: boolean("straightlined").notNull().default(false),
+    action: varchar("action", { length: 20 }).notNull(), // Rejected | Flagged
+    review: varchar("review", { length: 20 }).notNull(), // Pending | Upheld | Overturned
+    reviewBy: int("review_by"),
+    reviewAt: datetime("review_at", { mode: "date" }),
+    reviewReason: varchar("review_reason", { length: 300 }),
+  },
+  (t) => [index("sc_day_idx").on(t.day), index("sc_survey_idx").on(t.surveyId)],
+);
+
+/** suspicious-activity.php: quality and fraud events with the manual review queue for flagged ones */
+export const qualityEvents = mysqlTable(
+  "quality_events",
+  {
+    id: id(),
+    code: varchar("code", { length: 12 }).notNull().unique(),
+    type: varchar("type", { length: 20 }).notNull(),
+    action: varchar("action", { length: 10 }).notNull(), // Blocked | Flagged (at entry)
+    at: datetime("at", { mode: "date" }).notNull(),
+    sessionRef: varchar("session_ref", { length: 30 }).notNull(),
+    surveyId: int("survey_id").notNull(),
+    supplierId: int("supplier_id").notNull(),
+    respondentRef: varchar("respondent_ref", { length: 20 }).notNull(),
+    device: varchar("device", { length: 40 }).notNull(),
+    ip: varchar("ip", { length: 45 }).notNull(),
+    score: int("score").notNull(),
+    status: varchar("status", { length: 20 }).notNull(), // Pending | In Review | Confirmed | Cleared
+    assigneeId: int("assignee_id"),
+    autoDecided: boolean("auto_decided").notNull().default(false),
+    reviewedBy: int("reviewed_by"),
+    reviewedAt: datetime("reviewed_at", { mode: "date" }),
+    decisionNote: varchar("decision_note", { length: 300 }),
+  },
+  (t) => [index("qe_at_idx").on(t.at), index("qe_status_idx").on(t.status)],
 );
 
 export type User = typeof users.$inferSelect;

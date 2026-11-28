@@ -13,7 +13,27 @@ import { loadApiLatency } from "@/lib/api-latency";
 import { loadWebhooks } from "@/lib/webhooks";
 import { loadAuthentication } from "@/lib/authentication";
 import { loadMapping } from "@/lib/mapping";
+import { loadAlerts } from "@/lib/alerts";
+import { loadApiExceptions } from "@/lib/api-exceptions";
+import { outcomeLabel } from "@/config/api-exceptions";
 import { authLabel } from "@/config/webhooks";
+import { loadAllocationExceptions } from "@/lib/allocation-exceptions";
+import { loadAlertHistory } from "@/lib/alert-history";
+import { loadRoutingRules } from "@/lib/routing-rules";
+import { loadAllocationPolicies } from "@/lib/allocation-policies";
+import { loadSupplierAllocation } from "@/lib/supplier-allocation";
+import { loadTrafficDistribution } from "@/lib/traffic-distribution";
+import { loadRoutingHistory } from "@/lib/routing-history";
+import { loadQualityDashboard, qClass } from "@/lib/quality-dashboard";
+import { LAYERS, loadFraudDashboard, ruleText } from "@/lib/fraud-dashboard";
+import { loadRespondentQuality } from "@/lib/respondent-quality";
+import { MATCH_TYPES, loadDuplicates } from "@/lib/duplicates";
+import { loadSpeeding } from "@/lib/speeding";
+import { loadQualityEvents } from "@/lib/quality-events";
+import { loadBlocklist } from "@/lib/blocklist";
+import { SIGNALS, band } from "@/config/respondent-quality";
+import { METHODS, PACE, shares } from "@/config/allocation-policies";
+import { actionText, condsText, scopeText } from "@/config/routing-rules";
 
 /* CSV export for the list pages' Export button. Uses the same filters as the list (?q, ?type, …). */
 
@@ -58,6 +78,190 @@ const EXPORTS = {
         ["Integration", "Integration ID", "Partner", "Partner ID", "Type", "Environment", "API Version", "Authentication", "Status", "Health", "Uptime %", "Avg Latency (ms)", "Error Rate %", "Last Successful Call", "Technical Owner"],
         ...rows.map((r) => [r.name, r.code, r.partner, r.partnerCode, r.type, r.environment, r.apiVersion, r.authType, STATUS_LABEL[r.status] ?? r.status, HEALTH_LABEL[r.health] ?? r.health,
           r.successRate?.toFixed(2), r.avgLatency != null ? Math.round(r.avgLatency) : "", r.errorRate?.toFixed(1), r.lastSuccessAt ? fmt.date(r.lastSuccessAt) : "", r.owner]),
+      ];
+    },
+  },
+  /* api-exceptions.php → Failed Calls CSV: every failed call of the day with its retries (payloads are not exported) */
+  "api-failed-calls": {
+    module: "alerts" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadApiExceptions(sp);
+      return [
+        ["API Log ID", "Time", "Integration", "Integration ID", "Method", "Endpoint", "Category", "HTTP", "Latency (ms)", "Retries", "Max Attempts", "Retry Outcome", "Correlation ID", "Exception"],
+        ...d.calls.map((c) => [c.ref, fmt.dateTime(c.at), c.integration, c.code, c.method, c.endpoint, c.category, c.http, c.latency, c.retries, c.attempts, outcomeLabel(c.outcome), c.correlation, c.exception]),
+      ];
+    },
+  },
+  /* blocklist.php → CSV: entries for the list and filters */
+  blocklist: {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadBlocklist(sp.q && !sp.status ? { ...sp, status: "all" } : sp);
+      return [
+        ["List", "Type", "Value", "Label", "Scope", "Source", "Reason", "Added", "Added By", "Expires", "Status", "Blocked Attempts", "Last Hit", "Skips"],
+        ...d.rows.map((e) => [e.list, e.typeName, e.value, e.label ?? "", e.scopeText, e.sourceName, e.reason, fmt.dateTime(e.added), e.addedBy, e.expiresAt ? fmt.dateTime(e.expiresAt) : "Never", e.status, e.hits, e.lastHit ?? "", e.skips ?? ""]),
+      ];
+    },
+  },
+  /* suspicious-activity.php → CSV: events in the queue or range shown */
+  "quality-events": {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>, user?: { id: number }) {
+      const d = await loadQualityEvents(sp, user?.id ?? 0);
+      return [
+        ["Event ID", "Time", "Type", "Rule", "Action at Entry", "Session", "Survey", "Supplier", "Respondent", "Device", "IP", "Risk Score", "Risk Level", "Status", "Assignee", "Decision"],
+        ...d.rows.map((e) => [e.code, fmt.dateTime(e.at), e.typeName, e.rule, e.action, e.sessionRef, e.surveyCode, e.supplier, e.respondentRef, e.device, e.ip, e.score, e.level, e.status, e.assignee, e.note]),
+      ];
+    },
+  },
+  /* speeding-detection.php → CSV: speeding completes for the range and filters */
+  speeding: {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadSpeeding(sp);
+      return [
+        ["Date", "Time", "Respondent", "Survey ID", "Survey", "Supplier", "LOI (min)", "Median LOI (min)", "% of Median", "Straightlined", "Action", "Review", "Reviewed By", "Review Reason"],
+        ...d.rows.map((r) => [r.day, r.atTime, r.respondentRef, r.surveyCode, r.survey, r.supplier, r.loiMin, r.medianLoi, Math.round(r.ratio * 100), r.straightlined ? "Yes" : "No", r.action, r.review, r.reviewer ?? "", r.reviewReason ?? ""]),
+      ];
+    },
+  },
+  /* duplicate-detection.php → CSV: one row per attempt in the clusters shown */
+  "duplicate-clusters": {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadDuplicates(sp);
+      return [
+        ["Cluster", "Match Type", "Match Key", "Status", "Cross-Supplier", "Time", "Supplier", "Supplier PID", "Survey", "IP", "Device", "Result"],
+        ...d.rows.flatMap((c) => c.attempts.map((a) => [c.code, MATCH_TYPES[c.type]?.name ?? c.type, c.key, c.status, c.cross ? "Yes" : "No", fmt.dateTime(a.at), a.supplier, a.pid, a.survey, a.ip, a.device, a.result])),
+      ];
+    },
+  },
+  /* respondent-quality.php → CSV: respondents for the filters with their signals */
+  "respondent-quality": {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadRespondentQuality(sp);
+      const keys = Object.keys(SIGNALS);
+      return [
+        ["Respondent ID", "Supplier PID", "Supplier", "Market", "Device", "Sessions", "Completes", "Score", "Band", ...keys.map((k) => SIGNALS[k].name), "First Seen", "Last Seen", "Status", "Status Note"],
+        ...d.rows.map((r) => [r.code, r.pid, r.supplier, r.country, r.device, r.sessions, r.completes, r.score, band(r.score), ...keys.map((k) => r.sig[k]), r.firstSeen, r.lastSeen ?? "", r.status, r.note]),
+      ];
+    },
+  },
+  /* fraud-dashboard.php → CSV: fraud rules with hits for the range and filters */
+  "fraud-rules": {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadFraudDashboard(sp);
+      return [
+        ["Rule ID", "Rule", "Layer", "Condition", "Severity", "Action", "Hits", "Previous Hits", "False Positive %", "Active", "Version", "Range"],
+        ...d.rules.map((r) => [r.code, r.name, LAYERS[r.layer]?.name ?? r.layer, ruleText(r), r.severity, r.action, r.hits, r.prevHits, +r.fp.toFixed(1), r.active ? "Yes" : "No", r.version, d.rangeText]),
+      ];
+    },
+  },
+  /* quality-dashboard.php → CSV: supplier quality for the range and filters */
+  "quality-suppliers": {
+    module: "quality" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadQualityDashboard(sp);
+      const pc = (a: number, b: number) => (b ? +((a / b) * 100).toFixed(2) : "");
+      return [
+        ["Supplier ID", "Supplier", "Quality Score", "Quality Class", "Previous Score", "Entries", "Starts", "Fraud", "Fraud Rate %", "Security Terms", "Security Term Rate %", "Completes", "Client Rejections", "Rejection Rate %", "Action State", "Action Note", "Range (days)"],
+        ...d.stats.map((x) => [x.code, x.name, x.q == null ? "" : +x.q.toFixed(1), x.q == null ? "" : qClass(x.q), x.q0 == null ? "" : +x.q0.toFixed(1), x.now.traffic, x.now.starts, x.now.fraud, pc(x.now.fraud, x.now.starts),
+          x.now.sec, pc(x.now.sec, x.now.starts), x.now.comp, x.now.rej, pc(x.now.rej, x.now.comp), x.state.action, x.state.note, d.range]),
+      ];
+    },
+  },
+  /* routing-history.php → CSV: decisions for the range and filters */
+  "routing-history": {
+    module: "routing" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadRoutingHistory(sp);
+      return [
+        ["Time", "Session", "Transaction", "Supplier Respondent ID", "Supplier", "Country", "Language", "Device", "Surveys Tried", "Attempt Results", "Routing", "Final Status", "Survey", "LOI (min)", "Decision (ms)", "Reasons"],
+        ...d.rows.map((r) => [fmt.dateTime(r.createdAt), r.sessionRef, r.txnRef, r.respondentRef, r.supplier, r.country, r.language, r.device, r.attempts.map((a) => a.code).join("; "), r.attempts.map((a) => a.text).join("; "),
+          r.outcome, r.finalStatus, r.survey ?? "", r.loiMin ?? "", r.ms, r.reasons.join("; ")]),
+      ];
+    },
+  },
+  /* traffic-distribution.php → CSV: one row per supplier per survey for the range and filters */
+  "traffic-distribution": {
+    module: "routing" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadTrafficDistribution(sp);
+      return [
+        ["Survey ID", "Survey", "Client", "Market", "Survey Status", "Allocation ID", "Supplier", "Allocation Status", "Target %", "Actual %", "Drift (pts)", "Entries", "Rejected", "Starts", "Completes", "Conversion %", "Terms", "Quota Full", "Dropouts", "Range"],
+        ...d.list.flatMap((s) => s.rows.map((r) => [s.code, s.survey, s.client, s.country, s.status, r.ref, r.supplier, r.status, +r.target.toFixed(1), r.actual == null ? "" : +r.actual.toFixed(1), r.drift == null ? "" : +r.drift.toFixed(1),
+          r.t.entries, r.t.rejects, r.t.starts, r.t.completes, r.t.starts ? ((r.t.completes / r.t.starts) * 100).toFixed(1) : "0.0", r.t.terms, r.t.qf, r.t.drop, d.rangeText])),
+      ];
+    },
+  },
+  /* supplier-allocation.php → CSV: allocations for the page filters */
+  "supplier-allocations": {
+    module: "routing" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadSupplierAllocation(sp);
+      const rows = sp.id ? d.rows.filter((a) => String(a.surveyId) === sp.id) : d.rows;
+      return [
+        ["Allocation ID", "Survey ID", "Survey", "Client", "Market", "Survey Status", "Supplier ID", "Supplier", "Status", "Supplier CPI", "Client CPI", "Margin %", "Margin Floor %", "Allocation %", "Traffic Cap", "Daily Cap", "Priority", "Min Quality", "Starts", "Completes", "Start", "End"],
+        ...rows.map((a) => [a.ref, a.code, a.survey, a.client, a.country, a.surveyStatus, a.supCode, a.supplier, a.status, a.cpi.toFixed(2), a.clientCpi.toFixed(2), a.margin.toFixed(1), a.floor, a.pct, a.cap ?? "", a.daily || "", a.priority, a.quality, a.starts, a.completes, a.start ?? "", a.end ?? ""]),
+      ];
+    },
+  },
+  /* allocation-rules.php → CSV: policies for the page filters */
+  "allocation-policies": {
+    module: "routing" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadAllocationPolicies(sp);
+      const code = new Map(d.opts.surveys.map((s) => [Number(s.value), s.label.split(" • ")[0]]));
+      return [
+        ["Policy ID", "Policy", "Method", "Default", "Split", "Min Margin %", "Max Supplier CPI %", "Pacing", "Clients", "Markets", "Surveys", "Status", "Start", "End", "Version"],
+        ...d.rows.map((p) => [p.code, p.name, METHODS[p.method]?.label ?? p.method, p.isDefault ? "Yes" : "", shares(p, d.sup).map((x) => `${d.sup[x.sup]?.name ?? x.sup} ${x.share.toFixed(0)}%`).join("; "),
+          p.commercial.margin, p.commercial.maxCpi, PACE[p.pacing.mode] ?? p.pacing.mode, p.scope.clients.map((c) => d.clients[c] ?? c).join("; "), p.scope.countries.join("; "), p.surveys.map((s) => code.get(s) ?? s).join("; "), p.status, p.startDate ?? "", p.endDate ?? "", `v${p.version}`]),
+      ];
+    },
+  },
+  /* routing-rules.php → CSV: rules for the page filters, in priority order */
+  "routing-rules": {
+    module: "routing" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadRoutingRules(sp);
+      return [
+        ["Priority", "Rule ID", "Rule", "Type", "Conditions", "Action", "Scope", "Start", "End", "Status", "Version"],
+        ...d.rows.map((r) => [r.priority, r.code, r.name, r.type, condsText(r.type, r.conds, d.names), actionText(r.type, r.settings, d.names), scopeText(r.scope, d.names).join("; "), r.startDate ?? "", r.endDate ?? "", r.status, `v${r.version}`]),
+      ];
+    },
+  },
+  /* alert-history.php → CSV: alerts for the period and filters with response times */
+  "alert-history": {
+    module: "alerts" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadAlertHistory(sp);
+      return [
+        ["Alert ID", "Severity", "Type", "Rule", "Alert", "Entity", "Reference", "Message", "Raised", "Owner", "Owner Team", "Acknowledged By", "Acknowledged At", "Minutes to Acknowledge", "Resolved By", "Resolved At", "Minutes to Resolve", "Outcome", "Resolution"],
+        ...d.rows.map((a) => [a.ref, a.severity, a.type, a.rule, a.title, a.entity, a.entityRef, a.message, fmt.dateTime(a.raised), a.owner, a.team, a.ackBy ?? "", a.ackAt ? fmt.dateTime(a.ackAt) : "", a.toAck ?? "", a.resolvedBy ?? "", a.resolvedAt ? fmt.dateTime(a.resolvedAt) : "", a.toRes ?? "", a.outcome === "person" ? "Resolved" : a.outcome === "system" ? "Cleared" : "Active", a.resolution ?? ""]),
+      ];
+    },
+  },
+  /* allocation-exceptions.php → CSV: exceptions for the page filters */
+  "allocation-exceptions": {
+    module: "alerts" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadAllocationExceptions(sp);
+      return [
+        ["Exception ID", "Category", "Severity", "Title", "Survey", "Client", "Supplier", "Session", "Transaction", "Entered", "Raised", "Owner", "Status", "Final Status", "Message"],
+        ...d.rows.map((x) => [x.code, x.category, x.severity, x.title, x.survey ?? "", x.client ?? "", x.supplier ?? "", x.session ?? "", x.txn ?? "", x.enteredAt ? fmt.dateTime(x.enteredAt) : "", fmt.dateTime(x.raisedAt), x.owner, x.status, x.finalStatus ?? "", x.message]),
+      ];
+    },
+  },
+  /* critical-alerts.php → CSV: alerts for the page filters with acknowledgement and resolution */
+  alerts: {
+    module: "alerts" as const,
+    async rows(sp: Record<string, string | undefined>) {
+      const d = await loadAlerts(sp);
+      return [
+        ["Alert ID", "Severity", "Type", "Rule", "Alert", "Entity", "Reference", "Message", "Raised", "Owner", "Team", "Status", "Acknowledged By", "Acknowledged At", "Resolved By", "Resolved At", "Resolution"],
+        ...d.rows.map((a) => [a.ref, a.severity, a.type, a.rule, a.title, a.entity, a.entityRef, a.message, fmt.dateTime(a.raised), a.owner, a.team, a.status, a.ackBy, a.ackAt ? fmt.dateTime(a.ackAt) : "", a.resolvedBy, a.resolvedAt ? fmt.dateTime(a.resolvedAt) : "", a.resolution]),
       ];
     },
   },
@@ -190,7 +394,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ entity: 
   if (!hasPermission(user.permissions, def.module, "read")) return new Response("Forbidden", { status: 403 });
 
   const sp = flat(Object.fromEntries(new URL(req.url).searchParams));
-  const body = csv(await def.rows(sp));
+  const body = csv(await def.rows(sp, user));
   return new Response(body, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
