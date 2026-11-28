@@ -117,10 +117,14 @@ export const NAV: NavGroup[] = [
   {
     label: "Reports", icon: "/icons/claim.svg", module: "reports",
     items: [
+      { label: "Executive Reports", href: "/reports/executive" },
       { label: "Project Reports", href: "/reports/projects" },
+      { label: "Survey Reports", href: "/reports/surveys" },
       { label: "Client Reports", href: "/reports/clients" },
       { label: "Supplier Reports", href: "/reports/suppliers" },
       { label: "API Reports", href: "/reports/api" },
+      { label: "Routing Reports", href: "/reports/routing" },
+      { label: "Quality Reports", href: "/reports/quality" },
       { label: "Finance Reports", href: "/reports/finance" },
       { label: "Export Center", href: "/reports/export" },
     ],

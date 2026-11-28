@@ -1,10 +1,14 @@
 /* Scheduled deliveries on the Reports pages (client-safe helpers) */
 
-export type SchedulePage = "projects" | "clients" | "suppliers" | "api" | "finance" | "template";
-export const PAGE_LABEL: Record<SchedulePage, string> = { projects: "Project Reports", clients: "Client Reports", suppliers: "Supplier Reports", api: "API Reports", finance: "Finance Reports", template: "Template" };
-export const PAGE_HREF: Record<SchedulePage, string> = { projects: "/reports/projects", clients: "/reports/clients", suppliers: "/reports/suppliers", api: "/reports/api", finance: "/reports/finance", template: "/reports/export" };
+export type SchedulePage = "executive" | "projects" | "surveys" | "clients" | "suppliers" | "api" | "routing" | "quality" | "finance" | "template";
+export const PAGE_LABEL: Record<SchedulePage, string> = { executive: "Executive Reports", surveys: "Survey Reports", routing: "Routing Reports", quality: "Quality Reports", projects: "Project Reports", clients: "Client Reports", suppliers: "Supplier Reports", api: "API Reports", finance: "Finance Reports", template: "Template" };
+export const PAGE_HREF: Record<SchedulePage, string> = { executive: "/reports/executive", surveys: "/reports/surveys", routing: "/reports/routing", quality: "/reports/quality", projects: "/reports/projects", clients: "/reports/clients", suppliers: "/reports/suppliers", api: "/reports/api", finance: "/reports/finance", template: "/reports/export" };
 /* the recipient groups each report page offers */
 export const SCHEDULE_GROUPS: Record<SchedulePage, string[]> = {
+  executive: ["Leadership", "Finance", "Account Owners"],
+  surveys: ["Project Managers", "Account Owners", "Supply Owners"],
+  routing: ["Supply Owners", "Integration Team", "Leadership"],
+  quality: ["Quality", "Supply Owners", "Leadership"],
   projects: ["Project Managers", "Account Owners", "Finance", "Leadership"],
   clients: ["Account Owners", "Finance", "Leadership"],
   suppliers: ["Supply Owners", "Quality", "Finance", "Leadership"],

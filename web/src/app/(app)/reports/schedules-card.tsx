@@ -69,7 +69,7 @@ export function SchedulesCard({ page, schedules, today, current, labels, canEdit
 }
 
 function ScheduleDialog({ page, s, current, labels, onClose }: { page: SchedulePage; s: Schedule | null; current: Record<string, string>; labels: FilterLabels; onClose: () => void }) {
-  const [name, setName] = useState(s?.name ?? { projects: "Project report", clients: "Client report", suppliers: "Supplier report", api: "API report", finance: "Finance report", template: "Template report" }[page]), [freq, setFreq] = useState<string>(s?.freq ?? "weekly");
+  const [name, setName] = useState(s?.name ?? ({ executive: "Executive report", surveys: "Survey report", routing: "Routing report", quality: "Quality report", projects: "Project report", clients: "Client report", suppliers: "Supplier report", api: "API report", finance: "Finance report", template: "Template report" } as Record<string, string>)[page]), [freq, setFreq] = useState<string>(s?.freq ?? "weekly");
   const [dayV, setDay] = useState(String(s?.day ?? 1)), [time, setTime] = useState(s?.time ?? "08:00"), [format, setFormat] = useState(s?.format ?? "Excel");
   const [groups, setGroups] = useState<string[]>(s?.groups ?? [SCHEDULE_GROUPS[page][0]]), [emails, setEmails] = useState(s?.emails.join(", ") ?? "");
   const [tried, setTried] = useState(false), [pending, start] = useTransition();
