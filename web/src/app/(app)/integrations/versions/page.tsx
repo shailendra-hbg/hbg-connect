@@ -64,7 +64,7 @@ export default async function ApiVersions() {
         <CardHeader title="Versions by Integration" description="The version in use, its deprecation, and the versions it replaced" icon={<Icon name="fas fa-history" />} />
         <div className="overflow-x-auto">
           <PagedTable colSpan={6} entity="integrations" pageSize={10}
-            head={<tr className="bg-[#f7f9fc]">{["Integration", "Current Version", "Deprecation", "Upcoming", "Previous Versions", "Status"].map((c) => <th key={c} className={th}>{c}</th>)}</tr>}
+            head={<thead><tr className="bg-[#f7f9fc]">{["Integration", "Current Version", "Deprecation", "Upcoming", "Previous Versions", "Status"].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
             rows={d.list.map((i) => (
               <tr key={i.id}>
                 <td className={td}><div className="font-semibold text-primary">{i.name}</div><div className={sub}>{i.code} • {i.partner} • {i.type === "demand" ? "Demand" : "Supply"} • {i.environment}</div></td>

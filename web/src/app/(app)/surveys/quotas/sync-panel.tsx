@@ -59,7 +59,7 @@ export async function QuotaSyncPanel({ sp, canWrite }: { sp: Record<string, stri
         ]} />
         <div className="overflow-x-auto">
           <PagedTable colSpan={5} pageSize={15} entity="runs"
-            head={<tr className="bg-[#f7f9fc]">{["Run", "Survey", "Result", "Changes", "Duration"].map((c) => <th key={c} className={th}>{c}</th>)}</tr>}
+            head={<thead><tr className="bg-[#f7f9fc]">{["Run", "Survey", "Result", "Changes", "Duration"].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
             rows={d.history.map((h) => (
               <tr key={h.id}>
                 <td className={`${td} whitespace-nowrap`}>{when(h.runAt)}</td>
