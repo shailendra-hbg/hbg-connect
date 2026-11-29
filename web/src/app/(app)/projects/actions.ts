@@ -4,7 +4,8 @@ import { desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { db, projects } from "@/db";
+import { db, projects, projectTemplates } from "@/db";
+import { materialize, snapshotProject, type Snapshot } from "@/lib/project-copy";
 import { assertPermission } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { errorState, parseForm, zf, type ActionState } from "@/lib/actions";
@@ -92,4 +93,71 @@ export async function updateProject(id: number, _: ActionState, fd: FormData): P
   revalidatePath("/projects");
   revalidatePath(`/projects/${id}`);
   return { ok: true };
+}
+
+/* PRD 11.6: clone a project, save it as a template, create a project from a template */
+export type CopyState = (ActionState & { href?: string }) | undefined;
+const on = (fd: FormData, k: string) => fd.get(k) === "on";
+
+export async function cloneProject(id: number, _: CopyState, fd: FormData): Promise<CopyState> {
+  try {
+    const user = await assertPermission("projects");
+    const name = String(fd.get("name") ?? "").trim();
+    if (!name || name.length > 200) return { error: "Enter a name for the copy (up to 200 characters)." };
+    const snap = await snapshotProject(id, { surveys: on(fd, "surveys"), supply: on(fd, "supply"), dates: true });
+    if (!snap) return { error: "Project not found." };
+    const r = await materialize(snap, { name });
+    await audit(user.id, "created", "project", r.projectId, `cloned project #${id} as “${name}” with ${r.surveys} survey${r.surveys === 1 ? "" : "s"}`);
+    revalidatePath("/projects");
+    return { ok: true, href: `/projects/${r.projectId}` };
+  } catch (e) {
+    return errorState(e);
+  }
+}
+
+export async function saveProjectTemplate(id: number, _: CopyState, fd: FormData): Promise<CopyState> {
+  try {
+    const user = await assertPermission("projects");
+    const name = String(fd.get("name") ?? "").trim(), description = String(fd.get("description") ?? "").trim();
+    if (!name || name.length > 160) return { error: "Enter a template name (up to 160 characters)." };
+    if (description.length > 500) return { error: "The description can be at most 500 characters." };
+    const snap = await snapshotProject(id, { surveys: on(fd, "surveys"), supply: on(fd, "supply"), dates: false });
+    if (!snap) return { error: "Project not found." };
+    const [{ id: tid }] = await db.insert(projectTemplates).values({ name, description: description || null, sourceProjectId: id, config: JSON.stringify(snap), surveys: snap.surveys.length, createdBy: user.id }).$returningId();
+    await audit(user.id, "created", "project_template", tid, `saved project #${id} as template “${name}”`);
+    revalidatePath("/projects/new");
+    return { ok: true };
+  } catch (e) {
+    return errorState(e);
+  }
+}
+
+export async function createFromTemplate(_: CopyState, fd: FormData): Promise<CopyState> {
+  try {
+    const user = await assertPermission("projects");
+    const tid = Number(fd.get("templateId")), clientId = Number(fd.get("clientId")), managerId = Number(fd.get("managerId"));
+    const name = String(fd.get("name") ?? "").trim(), start = String(fd.get("startDate") ?? ""), end = String(fd.get("endDate") ?? "");
+    if (!name || name.length > 200) return { error: "Enter the project name." };
+    if (!clientId) return { error: "Select a client." };
+    if (!managerId) return { error: "Select a project manager." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { error: "Select the start and end dates." };
+    if (end < start) return { error: "End date must be after start date." };
+    const [t] = await db.select().from(projectTemplates).where(eq(projectTemplates.id, tid));
+    if (!t) return { error: "Template not found." };
+    const r = await materialize(JSON.parse(t.config) as Snapshot, { name, client_id: clientId, manager_id: managerId, start_date: start, end_date: end });
+    await audit(user.id, "created", "project", r.projectId, `created project “${name}” from template “${t.name}”`);
+    revalidatePath("/projects");
+    return { ok: true, href: `/projects/${r.projectId}` };
+  } catch (e) {
+    return errorState(e);
+  }
+}
+
+export async function deleteProjectTemplate(id: number) {
+  const user = await assertPermission("projects");
+  const [t] = await db.select({ name: projectTemplates.name }).from(projectTemplates).where(eq(projectTemplates.id, id));
+  if (!t) return;
+  await db.delete(projectTemplates).where(eq(projectTemplates.id, id));
+  await audit(user.id, "deleted", "project_template", id, `deleted template “${t.name}”`);
+  revalidatePath("/projects/new");
 }

@@ -12,6 +12,7 @@ import { audit } from "@/lib/audit";
 import { IP_OR_CIDR } from "@/lib/validators";
 import { errorState, parseForm, zf, type ActionState } from "@/lib/actions";
 import { nextCode } from "@/lib/utils";
+import { REDIRECT_KEYS, type QualityRequirements } from "@/config/client-rules";
 import { CLIENT_TYPES, PARTNER_STATUSES, INTEGRATION_KINDS, API_ENVIRONMENTS, CURRENCIES, PAYMENT_TERMS, COUNTRY_REGIONS } from "@/config/options";
 
 const optUrl = () => z.union([z.literal(""), z.url("Enter a valid URL, e.g. https://example.com")]).optional().transform((v) => v || null);
@@ -161,4 +162,32 @@ export async function revokeCredential(id: number) {
   await db.update(apiCredentials).set({ status: "revoked" }).where(and(eq(apiCredentials.id, id)));
   await audit(user.id, "revoked", cred.ownerType, cred.ownerId, `revoked API key ${cred.keyPrefix}`);
   revalidatePath("/", "layout");
+}
+
+/* PRD 11.5: the client's redirect URLs and quality requirements */
+export async function updateClientRules(id: number, _: ActionState | undefined, fd: FormData): Promise<ActionState | undefined> {
+  try {
+    const user = await assertPermission("clients");
+    const url = z.union([z.literal(""), z.url()]);
+    const redirects: Record<string, string> = {};
+    for (const [k, label] of REDIRECT_KEYS) {
+      const v = String(fd.get(`r_${k}`) ?? "").trim();
+      if (!url.safeParse(v).success || v.length > 500) return { error: `${label} redirect must be a valid URL.` };
+      if (v) redirects[k] = v;
+    }
+    const num = (k: string, min: number, max: number) => { const n = Number(fd.get(k)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
+    const maxRejectionPct = num("maxRejectionPct", 0, 100), minSupplierQuality = num("minSupplierQuality", 0, 100), dedupeDays = num("dedupeDays", 0, 365), speederPct = num("speederPct", 0, 100);
+    if (maxRejectionPct == null || minSupplierQuality == null || dedupeDays == null || speederPct == null) return { error: "Check the quality numbers: percentages are 0 to 100 and dedupe is 0 to 365 days." };
+    const text = (k: string) => String(fd.get(k) ?? "").trim().slice(0, 1000);
+    const quality: QualityRequirements = { maxRejectionPct, minSupplierQuality, blockVpn: fd.get("blockVpn") === "on", dedupeDays: Math.round(dedupeDays), speederPct,
+      rejectionPolicy: text("rejectionPolicy"), securityNotes: text("securityNotes"), restrictions: text("restrictions") };
+    const [prev] = await db.select({ r: clients.redirectRules, q: clients.qualityRequirements }).from(clients).where(eq(clients.id, id));
+    if (!prev) return { error: "Client not found." };
+    await db.update(clients).set({ redirectRules: redirects, qualityRequirements: quality }).where(eq(clients.id, id));
+    await audit(user.id, "updated", "client", id, "updated the redirect rules and quality requirements", { previous: JSON.stringify({ redirects: prev.r, quality: prev.q }), next: JSON.stringify({ redirects, quality }) });
+    revalidatePath(`/clients/${id}`);
+    return { ok: true };
+  } catch (e) {
+    return errorState(e);
+  }
 }

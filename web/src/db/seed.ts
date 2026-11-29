@@ -27,6 +27,10 @@ import { API_SETTINGS_SEED_SQL } from "./seed-api-settings";
 import { buildActivityRows, type ActAllocation } from "./seed-activity";
 import { seedExportCenter } from "./export-center";
 import { seedHelp } from "./help";
+import { seedClientRules } from "./client-rules";
+import { seedApiVersions } from "./api-versions";
+import { seedIntegrationTests } from "./integration-tests";
+import { seedQuotaSync } from "./quota-sync";
 
 /** Local dev password for every seeded user (override with SEED_PASSWORD). */
 const PASSWORD = process.env.SEED_PASSWORD ?? "HbgConnect@2026";
@@ -537,6 +541,10 @@ async function main() {
   /* allocation-rules.php: allocation policies and the surveys they apply to */
   for (const q of readFileSync(new URL("./allocation-policies.sql", import.meta.url), "utf8").split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await db.execute(sql.raw(q));
   /* finance: reconciliation, invoices and payables from the performance data */
+  await seedClientRules(db);
+  await seedApiVersions(db);
+  await seedIntegrationTests(db);
+  await seedQuotaSync(db);
   await seedFinance(db);
   /* routing-history.php: 7 days of routing decisions from the live surveys, allocations and rules above */
   await seedRoutingDecisions(db);

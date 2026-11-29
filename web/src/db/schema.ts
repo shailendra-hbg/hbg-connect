@@ -264,6 +264,8 @@ export const clients = mysqlTable("clients", {
   creditLimit: money("credit_limit").notNull().default(10000),
   billingEmail: varchar("billing_email", { length: 190 }),
   poRequired: boolean("po_required").notNull().default(false),
+  redirectRules: jsonText<Record<string, string>>("redirect_rules"),
+  qualityRequirements: jsonText<Record<string, unknown>>("quality_requirements"),
   notes: text("notes"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -1657,3 +1659,76 @@ export const trafficEvents = mysqlTable("traffic_events", {
   result: varchar("result", { length: 8 }).notNull(),
   userId: int("user_id"),
 }, (t) => [index("te_txn_idx").on(t.transactionId)]);
+
+/* PRD 11.6: reusable project setups (the project record plus its surveys, qualifications, quotas and supply) */
+export const projectTemplates = mysqlTable("project_templates", {
+  id: id(),
+  name: varchar("name", { length: 160 }).notNull(),
+  description: varchar("description", { length: 500 }),
+  sourceProjectId: int("source_project_id"),
+  config: text("config").notNull(),
+  surveys: int("surveys").notNull().default(0),
+  createdBy: int("created_by"),
+  createdAt: createdAt(),
+});
+
+/* PRD 11.7 API version management: each integration's partner API versions, the one in use, deprecations and
+   planned migrations */
+export const integrationVersions = mysqlTable("integration_versions", {
+  id: id(),
+  integrationId: int("integration_id").notNull(),
+  version: varchar("version", { length: 20 }).notNull(),
+  /** upcoming (not adopted yet), current (in use), previous (replaced) */
+  stage: varchar("stage", { length: 12 }).notNull(),
+  releasedOn: date("released_on", { mode: "string" }),
+  deprecatedOn: date("deprecated_on", { mode: "string" }),
+  sunsetOn: date("sunset_on", { mode: "string" }),
+  migrationDue: date("migration_due", { mode: "string" }),
+  migrationStatus: varchar("migration_status", { length: 20 }),
+  ownerId: int("owner_id"),
+  changelog: varchar("changelog", { length: 500 }),
+  createdAt: createdAt(),
+});
+
+/* PRD 11.8 integration testing: test cases per integration with the expected and actual response and evidence */
+export const integrationTestCases = mysqlTable("integration_test_cases", {
+  id: id(),
+  integrationId: int("integration_id").notNull(),
+  code: varchar("code", { length: 20 }).notNull(),
+  suite: varchar("suite", { length: 40 }).notNull(),
+  name: varchar("name", { length: 200 }).notNull(),
+  method: varchar("method", { length: 8 }).notNull(),
+  endpoint: varchar("endpoint", { length: 300 }).notNull(),
+  expectedStatus: int("expected_status").notNull(),
+  expectedResponse: varchar("expected_response", { length: 500 }).notNull(),
+  priority: varchar("priority", { length: 10 }).notNull().default("high"),
+  environment: varchar("environment", { length: 12 }).notNull().default("sandbox"),
+  /** not_run | passed | failed | blocked */
+  result: varchar("result", { length: 10 }).notNull().default("not_run"),
+  actualStatus: int("actual_status"),
+  actualResponse: varchar("actual_response", { length: 1000 }),
+  evidence: varchar("evidence", { length: 1000 }),
+  runBy: int("run_by"),
+  runAt: datetime("run_at", { mode: "date" }),
+  createdAt: createdAt(),
+});
+
+/* PRD 11.9 quota sync: each run of the quota sync for a survey, what changed, and errors with their resolution */
+export const quotaSyncLog = mysqlTable("quota_sync_log", {
+  id: id(),
+  surveyId: int("survey_id").notNull(),
+  integrationId: int("integration_id"),
+  runAt: datetime("run_at", { mode: "date" }).notNull(),
+  /** success | failed */
+  outcome: varchar("outcome", { length: 10 }).notNull(),
+  quotasChecked: int("quotas_checked").notNull().default(0),
+  quotasUpdated: int("quotas_updated").notNull().default(0),
+  changes: text("changes"),
+  errorCode: varchar("error_code", { length: 30 }),
+  errorMessage: varchar("error_message", { length: 300 }),
+  ms: int("ms").notNull().default(0),
+  resolvedAt: datetime("resolved_at", { mode: "date" }),
+  resolvedBy: int("resolved_by"),
+  resolution: varchar("resolution", { length: 300 }),
+  retryQueuedAt: datetime("retry_queued_at", { mode: "date" }),
+});

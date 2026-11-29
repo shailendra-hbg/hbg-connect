@@ -9,6 +9,7 @@ import { ProfileHero } from "@/components/profile-hero";
 import { TabsNav } from "@/components/tabs-nav";
 import { StatusBadge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
+import { CopyButtons } from "./copy-buttons";
 
 export default async function ProjectLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const user = await requirePermission("projects");
@@ -27,6 +28,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
         meta={[<><Building2 /> {row.client}</>, <><MapPin /> {row.p.country}</>, <><ClipboardList /> {n} Surveys</>, <><Plug /> {row.p.source === "api" ? "API Source" : "Manual"}</>]}
         actions={<>
           <ButtonLink href="/projects" variant="secondary"><ArrowLeft /> Project List</ButtonLink>
+          {canWrite && <CopyButtons projectId={id} name={row.p.name} surveys={n} />}
           {canWrite && <ButtonLink href={`${base}/edit`}><Pencil /> Edit Project</ButtonLink>}
         </>}
       />

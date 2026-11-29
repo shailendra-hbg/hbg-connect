@@ -70,6 +70,8 @@ export const NAV: NavGroup[] = [
       { label: "Webhooks & Postbacks", href: "/integrations/webhooks" },
       { label: "Authentication", href: "/integrations/authentication" },
       { label: "Mapping", href: "/integrations/mapping" },
+      { label: "API Versions", href: "/integrations/versions" },
+      { label: "Integration Testing", href: "/integrations/testing" },
     ],
   },
   {
@@ -161,7 +163,7 @@ export const NAV_PERMS: Record<string, string | string[]> = {
   "/surveys/new": "Survey.Create", "/surveys/configuration": "Survey.Edit", "/surveys/quotas": "Quota.View", "/surveys/eligibility": ["Survey.Edit", "Routing.View"],
   "/integrations": "API.Integration.View", "/integrations/health": "API.Integration.View", "/integrations/webhooks": "API.Integration.View",
   "/integrations/new": "API.Integration.Create", "/integrations/activity": "API.Logs.View", "/integrations/errors": "API.Logs.View", "/integrations/latency": "API.Logs.View",
-  "/integrations/authentication": "API.Credential.View", "/integrations/mapping": "API.Integration.Edit",
+  "/integrations/authentication": "API.Credential.View", "/integrations/mapping": "API.Integration.Edit", "/integrations/versions": "API.Integration.View", "/integrations/testing": "API.Integration.View",
   "/routing/rules": "Routing.View", "/routing/allocation-rules": "Routing.View", "/routing/supplier-allocation": "Routing.View", "/routing/traffic": "Traffic.View", "/routing/history": "Traffic.View",
   "/finance": "Finance.Revenue.View", "/finance/transactions": ["Finance.Revenue.View", "Traffic.View"], "/finance/supplier-payments": "Finance.Payable.View",
   "/finance/client-billing": "Finance.Invoice.View", "/finance/invoices": "Finance.Invoice.View", "/finance/reconciliation": "Finance.Reconcile.View",

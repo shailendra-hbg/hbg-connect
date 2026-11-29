@@ -17,6 +17,7 @@ import { Table } from "@/components/ui/table";
 import { HealthItem } from "@/components/health-item";
 import { ActivityList } from "@/components/activity-list";
 import { NotesCard } from "./notes-card";
+import { RulesCard } from "./rules-card";
 
 const DAY = 86400000;
 const P95_TARGET = 500; // ms
@@ -211,6 +212,7 @@ export default async function ClientOverview({ params }: { params: Promise<{ id:
         </Table>
       </Card>
 
+      <RulesCard clientId={id} redirects={c.redirectRules ?? null} quality={c.qualityRequirements ?? null} canEdit={hasPermission(user.permissions, "clients", "write")} />
       <div className="grid grid-cols-1 gap-x-[15px] gap-y-[10px] lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader icon={<Icon name="far fa-clock" />} title="Recent Activity" description="Latest client and integration events"
