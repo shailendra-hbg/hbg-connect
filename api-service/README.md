@@ -22,6 +22,26 @@ npm run sync:innovatemr     # one inventory sync by hand
 | `GET /api/v1/me` | API key | Who the key belongs to (client or supplier) |
 | `GET /postbacks/innovatemr?token=&pid=&status=&revenue=&surveyId=&trackId=&hash=` | HMAC-SHA256 signed URL | Stores InnovateMR status postbacks. Repeats of a token are counted, not stored twice |
 
+### Respondent journey (browser redirects)
+
+| Route | What it does |
+|---|---|
+| `GET /entry?sup=SUP-000002&rid=abc&country=US&age=34&gender=Male&device=Mobile[&ps=<partner survey id>]` | A supplier sends a respondent. The service runs security checks (blocklist, velocity, profile), routes to the best partner survey (market, device, age, gender, open quotas; ranked by CPI × IR), and redirects there with our PID and a `trackId`. When nothing fits, the respondent goes back to the supplier |
+| `GET /return/innovatemr?trackId=&status=&revenue=&hash=` | The partner sends the respondent back. The outcome is recorded and the respondent is redirected to the supplier's URL for that outcome (`suppliers.redirect_urls` JSON with `{rid}`; without one, the `/end` page) |
+| `GET /mock/innovatemr/survey` | Mock mode only: stands in for the partner's questionnaire with Complete, Terminate, Over quota and Quality buttons |
+
+Each trip is written to the admin's **Respondent Sessions** (`routing_decisions`) and **Transactions** (`traffic_transactions` + `traffic_events`) screens. `partner_sessions` links them to the partner survey. A signed postback for the `trackId` can correct an outcome the redirect reported. The supplier is paid the partner CPI minus a 30% margin.
+
+### Live Test (admin: Partner Inventory → Test Entry)
+
+The admin creates a one-time ticket that is valid for 30 minutes and gets an entry link with `&test=<ticket>`. That respondent goes through the real security checks and routing; the supplier's signature check is skipped because the ticket proves the link came from the admin. The test is kept out of business data: CPI is 0 on both sides, the supplier is never redirected or sent a postback, the partner's `testEntryLink` is used outside mock mode, and the transaction detail starts with "TEST •". Results show under **Recent Test Entries**, with links to the transaction and the session.
+
+### Supplier settings (admin: Suppliers → API Configuration → Respondent Links)
+
+- **Redirect URLs** per outcome, with `{rid}` replaced.
+- **Postback URL**, with `{rid} {status} {txn} {cpi}` replaced. A worker sends one every 15 seconds for each finished respondent, retrying 3 times (1, 2, 4 min). With `SUPPLIER_POSTBACK_MODE=mock` (the default) it records the delivery without calling the supplier.
+- **Signed entry links**: when required, the supplier appends `&sig=` plus the HMAC-SHA256 (hex) of the full link ending in `&sig=`, keyed with the secret issued in the admin. Unsigned or altered links are recorded as security terminates.
+
 **API keys** are the ones issued in the admin app (Clients / Suppliers → API Credentials). Send them as `X-API-Key: <prefix>.<secret>` or `Authorization: Bearer …`. Rate limit: `RATE_LIMIT_PER_MIN` per key, or per IP when no key is sent.
 
 ## InnovateMR adapter (`src/adapters/innovatemr`)
@@ -40,6 +60,5 @@ npm run sync:innovatemr     # one inventory sync by hand
 ## Next
 
 - Map partner surveys to HBG surveys and quotas.
-- Add the respondent entry/redirect flow (PID, security checks, routing).
 - Add the Toluna adapter (member sync + External Sample).
 - Move jobs to a MySQL queue.

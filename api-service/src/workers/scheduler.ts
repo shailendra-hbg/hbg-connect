@@ -8,6 +8,7 @@ import { config } from "../config.js";
 import { exec, now, q } from "../db/pool.js";
 import { INNOVATEMR_CODE } from "../db/migrate.js";
 import { syncInnovateMR } from "../adapters/innovatemr/sync.js";
+import { sendSupplierPostbacks } from "./supplier-postbacks.js";
 
 type Job = { integrationCode: string; run: (queuedRunId?: number) => Promise<unknown> };
 export const JOBS: Record<string, Job> = { innovatemr: { integrationCode: INNOVATEMR_CODE, run: syncInnovateMR } };
@@ -39,7 +40,18 @@ export async function startScheduler(log: FastifyBaseLogger) {
   /* runs left 'running' by a crash or restart will never finish */
   await exec("UPDATE partner_sync_runs SET outcome='failed', finished_at=?, error='Interrupted: the API service stopped during the run' WHERE outcome='running'", [now()]);
 
-  const timers: NodeJS.Timeout[] = [setInterval(() => pollQueue(log).catch((e) => log.error(e, "queue poll failed")), 30_000)];
+  let sending = false;
+  const postbacks = async () => {
+    if (sending) return;
+    sending = true;
+    try { const r = await sendSupplierPostbacks(); if (r.checked) log.info(r, `supplier postbacks (${config.supplierPostbackMode})`); }
+    catch (e) { log.error(e, "supplier postbacks failed"); }
+    finally { sending = false; }
+  };
+  const timers: NodeJS.Timeout[] = [
+    setInterval(() => pollQueue(log).catch((e) => log.error(e, "queue poll failed")), 30_000),
+    setInterval(postbacks, 15_000),
+  ];
   setTimeout(() => pollQueue(log).catch(() => {}), 2_000);
 
   if (config.syncIntervalMin > 0) {

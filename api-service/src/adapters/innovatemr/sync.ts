@@ -38,16 +38,16 @@ export async function syncInnovateMR(queuedRunId?: number): Promise<SyncResult> 
         errors.push(`${s.surveyId}: ${e instanceof Error ? e.message : e}`);
       }
       const ext = String(s.surveyId);
-      const vals = [s.surveyName, s.Country, s.Language, s.deviceType, Number(s.CPI) || null, s.LOI, s.IR, s.N, s.remainingN, s.numberOfCompletes ?? null,
+      const vals = [s.surveyName, s.Country, s.CountryCode?.slice(0, 2).toUpperCase() ?? null, s.Language, s.deviceType, Number(s.CPI) || null, s.LOI, s.IR, s.N, s.remainingN, s.numberOfCompletes ?? null,
         s.entryLink, s.isQuota ? 1 : 0, targeting ? JSON.stringify(targeting) : null, quotas ? JSON.stringify(quotas) : null, JSON.stringify(s)];
       if (known.has(ext)) {
-        await exec(`UPDATE partner_surveys SET name=?, country=?, language=?, device=?, cpi=?, loi=?, ir=?, target_n=?, remaining_n=?, completes=?, entry_link=?, is_quota=?,
+        await exec(`UPDATE partner_surveys SET name=?, country=?, country_code=?, language=?, device=?, cpi=?, loi=?, ir=?, target_n=?, remaining_n=?, completes=?, entry_link=?, is_quota=?,
           targeting=COALESCE(?, targeting), quotas=COALESCE(?, quotas), raw=?, status='live', closed_at=NULL, last_synced_at=? WHERE integration_id=? AND external_id=?`, [...vals, ts, intId, ext]);
         res.updated++;
         known.delete(ext);
       } else {
-        await exec(`INSERT INTO partner_surveys (name, country, language, device, cpi, loi, ir, target_n, remaining_n, completes, entry_link, is_quota, targeting, quotas, raw,
-          status, first_seen_at, last_synced_at, integration_id, external_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'live', ?, ?, ?, ?)`, [...vals, ts, ts, intId, ext]);
+        await exec(`INSERT INTO partner_surveys (name, country, country_code, language, device, cpi, loi, ir, target_n, remaining_n, completes, entry_link, is_quota, targeting, quotas, raw,
+          status, first_seen_at, last_synced_at, integration_id, external_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'live', ?, ?, ?, ?)`, [...vals, ts, ts, intId, ext]);
         res.created++;
       }
     }

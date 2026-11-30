@@ -30,6 +30,36 @@ export async function migrate() {
     received_at DATETIME NOT NULL, repeats INT NOT NULL DEFAULT 0, last_received_at DATETIME NULL,
     UNIQUE KEY pp_token (integration_id, token), KEY pp_received (received_at))`);
 
+  /* one row per respondent sent to a partner survey; the token travels to the partner as trackId and comes back
+     on their redirect and postback. Links the admin's Transactions (traffic_transactions) to the partner survey. */
+  await exec(`CREATE TABLE IF NOT EXISTS partner_sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY, token VARCHAR(40) NOT NULL, integration_id INT NOT NULL, partner_survey_id INT NOT NULL,
+    transaction_id INT NOT NULL, decision_id INT NOT NULL, supplier_id INT NOT NULL, rid VARCHAR(80) NOT NULL, pid VARCHAR(40) NOT NULL,
+    ip VARCHAR(45) NULL, status VARCHAR(20) NOT NULL DEFAULT 'in_survey', partner_status VARCHAR(10) NULL, revenue DECIMAL(10,2) NULL,
+    supplier_cpi DECIMAL(10,2) NULL, created_at DATETIME NOT NULL, finished_at DATETIME NULL,
+    UNIQUE KEY psn_token (token), KEY psn_pid (pid, partner_survey_id), KEY psn_created (created_at))`);
+
+  /* where each supplier wants its respondents sent back, per outcome ({rid} is replaced) */
+  if (!(await q("SHOW COLUMNS FROM suppliers LIKE 'redirect_urls'")).length)
+    await exec("ALTER TABLE suppliers ADD COLUMN redirect_urls TEXT NULL");
+  /* signed entry links: the supplier signs each link with this shared secret (HMAC-SHA256, &sig= last) */
+  if (!(await q("SHOW COLUMNS FROM suppliers LIKE 'entry_secret'")).length)
+    await exec("ALTER TABLE suppliers ADD COLUMN entry_secret VARCHAR(64) NULL, ADD COLUMN require_signed_entry TINYINT(1) NOT NULL DEFAULT 0");
+  /* admin Live Test: a one-time ticket lets an admin walk a test respondent through the real flow.
+     Test sessions earn and cost nothing and never reach the supplier. */
+  await exec(`CREATE TABLE IF NOT EXISTS partner_test_tickets (
+    id INT AUTO_INCREMENT PRIMARY KEY, ticket VARCHAR(40) NOT NULL, supplier_id INT NOT NULL, created_by INT NULL, profile VARCHAR(300) NULL,
+    created_at DATETIME NOT NULL, expires_at DATETIME NOT NULL, used_at DATETIME NULL, session_ref VARCHAR(30) NULL, transaction_code VARCHAR(24) NULL,
+    UNIQUE KEY ptt_ticket (ticket), KEY ptt_created (created_at))`);
+  if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'is_test'")).length)
+    await exec("ALTER TABLE partner_sessions ADD COLUMN is_test TINYINT(1) NOT NULL DEFAULT 0");
+
+  /* supplier postbacks: attempts so far, for retries */
+  if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'postback_attempts'")).length)
+    await exec("ALTER TABLE partner_sessions ADD COLUMN postback_attempts INT NOT NULL DEFAULT 0, ADD COLUMN postback_next_at DATETIME NULL");
+  if (!(await q("SHOW COLUMNS FROM partner_surveys LIKE 'country_code'")).length)
+    await exec("ALTER TABLE partner_surveys ADD COLUMN country_code VARCHAR(2) NULL AFTER country");
+
   const [found] = await q<{ id: number }>("SELECT id FROM integrations WHERE code = ?", [INNOVATEMR_CODE]);
   if (!found) {
     await exec(

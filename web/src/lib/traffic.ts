@@ -143,6 +143,8 @@ export async function loadSession(ref: string) {
       hbg: String(t.hbg_status), clientStatus: t.client_status ? String(t.client_status) : "", supplierStatus: t.supplier_status ? String(t.supplier_status) : "", reason: t.termination_reason ? String(t.termination_reason) : "",
       detail: t.termination_detail ? String(t.termination_detail) : "", enteredClient: at(t.client_entry_at), exit: at(t.exit_at), loi: t.loi_sec == null ? null : Number(t.loi_sec),
       exception: t.exception_type && !t.resolved_at ? String(t.exception_type) : "",
+      /* routed to a demand partner survey (API service) rather than an HBG survey */
+      partner: !t.survey_id && t.integration ? { name: String(t.integration), detail: String(t.termination_detail ?? "") } : null,
     })),
   };
 }
@@ -169,10 +171,10 @@ export async function loadTransactionList(sp: Sp = {}) {
   const q = sp.q?.trim();
   if (q) where.push(sql`(t.code LIKE ${`%${q}%`} OR t.session_ref LIKE ${`%${q}%`} OR t.respondent_ref LIKE ${`%${q}%`} OR sv.code LIKE ${`%${q}%`})`);
   const W = sql.join(where, sql` AND `);
-  const FROM = sql`FROM traffic_transactions t LEFT JOIN surveys sv ON sv.id = t.survey_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN clients c ON c.id = t.client_id LEFT JOIN suppliers s ON s.id = t.supplier_id`;
+  const FROM = sql`FROM traffic_transactions t LEFT JOIN surveys sv ON sv.id = t.survey_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN clients c ON c.id = t.client_id LEFT JOIN suppliers s ON s.id = t.supplier_id LEFT JOIN integrations i ON i.id = t.integration_id`;
   const [[cnt], rows, sups, cls, reasons] = await Promise.all([
     run(sql`SELECT COUNT(*) AS n, SUM(t.hbg_status = 'Complete') AS completes, SUM(IF(t.hbg_status = 'Complete', t.client_cpi, 0)) AS revenue, SUM(IF(t.hbg_status = 'Complete', t.supplier_cpi, 0)) AS cost ${FROM} WHERE ${W}`),
-    run(sql`SELECT t.*, sv.code AS survey, sv.name AS survey_name, p.code AS project, c.name AS client, s.name AS supplier ${FROM} WHERE ${W} ORDER BY t.entry_at DESC, t.id DESC LIMIT ${TXN_PAGE} OFFSET ${(page - 1) * TXN_PAGE}`),
+    run(sql`SELECT t.*, sv.code AS survey, sv.name AS survey_name, p.code AS project, c.name AS client, s.name AS supplier, i.name AS integration ${FROM} WHERE ${W} ORDER BY t.entry_at DESC, t.id DESC LIMIT ${TXN_PAGE} OFFSET ${(page - 1) * TXN_PAGE}`),
     run(sql`SELECT id, name FROM suppliers ORDER BY name`), run(sql`SELECT id, name FROM clients ORDER BY name`),
     run(sql`SELECT DISTINCT termination_reason FROM traffic_transactions WHERE termination_reason IS NOT NULL ORDER BY 1`),
   ]);
@@ -185,6 +187,8 @@ export async function loadTransactionList(sp: Sp = {}) {
       entry: at(t.entry_at), exit: at(t.exit_at), loi: t.loi_sec == null ? null : Number(t.loi_sec), clientStatus: t.client_status ? String(t.client_status) : "", hbg: String(t.hbg_status),
       supplierStatus: t.supplier_status ? String(t.supplier_status) : "", reason: t.termination_reason ? String(t.termination_reason) : "", redirect: String(t.redirect_status), postback: String(t.postback_status),
       exception: t.exception_type && !t.resolved_at ? String(t.exception_type) : "",
+      /* routed to a demand partner survey (API service) rather than an HBG survey */
+      partner: !t.survey_id && t.integration ? { name: String(t.integration), detail: String(t.termination_detail ?? "") } : null,
     })),
     opts: { suppliers: sups.map((s) => ({ value: String(s.id), label: String(s.name) })), clients: cls.map((c) => ({ value: String(c.id), label: String(c.name) })), reasons: reasons.map((r) => ({ value: String(r.termination_reason), label: String(r.termination_reason) })) },
   };

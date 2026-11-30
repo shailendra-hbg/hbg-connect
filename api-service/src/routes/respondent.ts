@@ -1,0 +1,115 @@
+/* The respondent journey (browser redirects, no API key):
+   1. GET /entry?sup=SUP-000002&rid=abc&country=US&age=34&gender=Male   supplier sends a respondent
+   2. security checks → routing → 302 to the partner survey (pid + trackId)
+   3. GET /return/innovatemr?trackId=…&status=1&revenue=…&hash=…       partner sends them back
+   4. 302 to the supplier's redirect URL for that outcome */
+
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { config } from "../config.js";
+import { exec, now, q } from "../db/pool.js";
+import { STATUS_MAP } from "../adapters/innovatemr/types.js";
+import { checkUrl, signUrl } from "../lib/signature.js";
+import { pidOf, runSecurity, type Entry } from "../engine/security.js";
+import { route } from "../engine/routing.js";
+import { findSession, markSupplierRedirect, recordOutcome, recordRejected, recordRouted, supplierRedirect, type Outcome } from "../engine/session.js";
+
+const baseUrl = (req: FastifyRequest) => config.publicUrl || `${req.protocol}://${req.headers.host}`;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const page = (reply: FastifyReply, code: number, title: string, body: string) =>
+  reply.code(code).type("text/html").send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<style>body{font-family:system-ui,sans-serif;background:#f3f5f9;color:#1b2333;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}
+.c{background:#fff;border-radius:12px;padding:28px;max-width:460px;width:100%;box-shadow:0 2px 12px #0001}h1{font-size:20px;margin:0 0 8px}p{color:#5b6478;line-height:1.5}
+a.b{display:block;margin:8px 0;padding:11px 14px;border-radius:8px;background:#14324a;color:#fff;text-decoration:none;text-align:center}a.b.alt{background:#eef1f5;color:#14324a}
+small{color:#8d95a7}</style></head><body><div class="c">${body}</div></body></html>`);
+
+type EntryQuery = { sup?: string; rid?: string; country?: string; age?: string; gender?: string; device?: string; ps?: string; test?: string };
+
+export async function respondentRoutes(app: FastifyInstance) {
+  app.get<{ Querystring: EntryQuery }>("/entry", async (req, reply) => {
+    const started = Date.now(), p = req.query;
+    if (!p.sup || !p.rid) return page(reply, 400, "Link error", "<h1>This survey link is incomplete</h1><p>Please go back to the site you came from.</p>");
+    const [sup] = await q<{ id: number; code: string; status: string; traffic_status: string; entry_secret: string | null; require_signed_entry: number }>(
+      "SELECT id, code, status, traffic_status, entry_secret, require_signed_entry FROM suppliers WHERE code = ?", [p.sup]);
+    if (!sup || sup.status !== "active" || sup.traffic_status !== "enabled")
+      return page(reply, 403, "Not available", "<h1>Surveys are not available</h1><p>This link is not active. Please go back to the site you came from.</p>");
+
+    /* admin Live Test: a one-time ticket from the admin app; used up on first entry */
+    let ticketId: number | null = null;
+    if (p.test) {
+      const [t] = await q<{ id: number }>("SELECT id FROM partner_test_tickets WHERE ticket = ? AND supplier_id = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP()", [p.test, sup.id]);
+      if (!t) return page(reply, 403, "Test link expired", "<h1>This test link has expired or was already used</h1><p>Create a new one from Partner Inventory → Test Entry.</p>");
+      const used = await exec("UPDATE partner_test_tickets SET used_at = ? WHERE id = ? AND used_at IS NULL", [now(), t.id]);
+      if (!used.affectedRows) return page(reply, 403, "Test link expired", "<h1>This test link was already used</h1>");
+      ticketId = t.id;
+    }
+    const rid = p.rid.slice(0, 80), ua = String(req.headers["user-agent"] ?? "");
+    const e: Entry = {
+      test: ticketId != null, supplierId: sup.id, supplierCode: sup.code, rid, pid: pidOf(sup.id, rid), ip: req.ip, country: String(p.country ?? "").toUpperCase(),
+      device: p.device ? p.device[0].toUpperCase() + p.device.slice(1).toLowerCase() : /Mobi|Android|iPhone/i.test(ua) ? "Mobile" : /iPad|Tablet/i.test(ua) ? "Tablet" : "Desktop",
+      age: p.age && /^\d{1,3}$/.test(p.age) ? Number(p.age) : null, gender: p.gender ? p.gender[0].toUpperCase() + p.gender.slice(1).toLowerCase() : null,
+    };
+
+    /* signed entry links: the supplier signs the whole link with its secret, &sig= last */
+    const signature = !sup.require_signed_entry || ticketId != null ? "unchecked" : sup.entry_secret ? checkUrl(`${baseUrl(req)}${req.url}`, sup.entry_secret, "sig") : "missing";
+    const checks = signature === "unchecked" || signature === "valid"
+      ? [...(signature === "valid" ? [{ name: "Signature", ok: true, text: "Entry link signature is valid." }] : []), ...(await runSecurity(e))]
+      : [{ name: "Signature", ok: false, text: `Entry link signature is ${signature === "missing" ? "missing" : "wrong (link altered or old secret)"}.`, reason: "Bad signature" }];
+    const routing = checks.every((c) => c.ok) ? await route(e, p.ps ? Number(p.ps) || -1 : undefined) : null;
+    if (!routing?.pick) {
+      const { outcome, ref } = await recordRejected(e, checks, routing, started);
+      if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ? WHERE id = ?", [ref, ticketId]);
+      /* test respondents never go to the supplier */
+      return reply.redirect(ticketId != null ? `${baseUrl(req)}/end?status=${outcome}&test=1` : await supplierRedirect(sup.id, outcome, rid, baseUrl(req)), 302);
+    }
+    const pick = routing.pick, { token, ref, code } = await recordRouted(e, checks, routing, pick, started);
+    if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ?, transaction_code = ? WHERE id = ?", [ref, code, ticketId]);
+    req.log.info({ token, survey: pick.externalId, supplier: sup.code }, "respondent routed");
+    const target = config.innovatemr.mode === "mock"
+      ? `${baseUrl(req)}/mock/innovatemr/survey?trackId=${token}&pid=${e.pid}&survey=${pick.externalId}`
+      : `${(e.test && pick.testEntryLink ? pick.testEntryLink : pick.entryLink).replace("[%%pid%%]", encodeURIComponent(e.pid)).replace("%%pid%%", encodeURIComponent(e.pid))}&trackId=${token}`;
+    return reply.redirect(target, 302);
+  });
+
+  /* register with InnovateMR as the redirect for every status:
+     https://<host>/return/innovatemr?trackId=%%trackId%%&pid=%%pid%%&status=%%status%%&revenue=%%revenue%%&hash= */
+  app.get<{ Querystring: { trackId?: string; status?: string; revenue?: string } }>("/return/innovatemr", async (req, reply) => {
+    const sig = checkUrl(`${baseUrl(req)}${req.url}`, config.innovatemr.hashSecret);
+    if (sig === "invalid" || sig === "missing") return page(reply, 403, "Link error", "<h1>We could not verify this link</h1><p>Please go back to the site you came from.</p>");
+    const s = req.query.trackId ? await findSession(req.query.trackId) : null;
+    const mapped = STATUS_MAP[req.query.status ?? ""];
+    if (!s || !mapped) return page(reply, 400, "Link error", "<h1>We could not find your survey session</h1><p>Please go back to the site you came from.</p>");
+    const revenue = req.query.revenue && !Number.isNaN(Number(req.query.revenue)) ? Number(req.query.revenue) : null;
+    await recordOutcome(s, mapped.status as Outcome, req.query.status!, revenue, "redirect");
+    const fresh = (await findSession(s.token))!;
+    const url = s.is_test ? `${baseUrl(req)}/end?status=${fresh.status}&test=1` : await supplierRedirect(s.supplier_id, fresh.status as Outcome, s.rid, baseUrl(req));
+    await markSupplierRedirect(s, url);
+    return reply.redirect(url, 302);
+  });
+
+  /* shown when a supplier has no redirect URL for an outcome yet */
+  app.get<{ Querystring: { status?: string; test?: string } }>("/end", async (req, reply) => {
+    const msg: Record<string, [string, string]> = {
+      complete: ["Thank you!", "You have completed the survey."], terminate: ["Thank you for your time", "You did not qualify for this survey."],
+      quota_full: ["Thank you for your time", "This survey already has enough people like you."], security: ["Thank you", "We could not accept this survey attempt."],
+      drop: ["Thank you", "The survey ended."],
+    };
+    const [h, t] = msg[req.query.status ?? ""] ?? ["Thank you", "The survey has ended."];
+    const test = req.query.test ? `<p style="background:#fff7e6;color:#8a5a00;padding:8px 10px;border-radius:6px">Admin test finished: <b>${esc(req.query.status ?? "")}</b>. Open Partner Inventory → Recent Test Entries to see the full journey.</p>` : "";
+    return page(reply, 200, h, `<h1>${h}</h1><p>${t}</p>${test}<small>You can close this page.</small>`);
+  });
+
+  /* mock mode only: stands in for the partner's survey so the whole loop can be clicked through locally */
+  app.get<{ Querystring: { trackId?: string; pid?: string; survey?: string } }>("/mock/innovatemr/survey", async (req, reply) => {
+    if (config.innovatemr.mode !== "mock") return reply.code(404).send({ error: "not_found" });
+    const { trackId = "", pid = "", survey = "" } = req.query;
+    const [ps] = await q<{ name: string; cpi: number }>("SELECT name, cpi FROM partner_surveys WHERE external_id = ? LIMIT 1", [survey]);
+    const link = (status: string) => {
+      const u = `${baseUrl(req)}/return/innovatemr?trackId=${encodeURIComponent(trackId)}&pid=${encodeURIComponent(pid)}&status=${status}&revenue=${status === "1" ? ps?.cpi ?? "" : ""}&surveyId=${encodeURIComponent(survey)}`;
+      return esc(config.innovatemr.hashSecret ? signUrl(`${u}&hash=`, config.innovatemr.hashSecret) : u);
+    };
+    return page(reply, 200, "Mock partner survey", `<small>MOCK INNOVATEMR SURVEY #${esc(survey)}</small><h1>${esc(ps?.name ?? "Survey")}</h1>
+      <p>This page stands in for the partner's questionnaire. Pick how the respondent's attempt ends:</p>
+      <a class="b" href="${link("1")}">Complete</a><a class="b alt" href="${link("2")}">Terminate (screened out)</a>
+      <a class="b alt" href="${link("3")}">Over quota</a><a class="b alt" href="${link("4")}">Quality terminate</a>`);
+  });
+}

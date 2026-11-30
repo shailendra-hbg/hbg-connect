@@ -20,19 +20,23 @@ export async function loadPartnerInventory() {
   const [ready] = await run(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('partner_surveys', 'partner_sync_runs', 'partner_postbacks')`);
   if (Number(ready.c) < 3) return null;
 
-  const [surveys, runs, postbacks, ints] = await Promise.all([
+  const [[hasTests]] = (await db.execute(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'partner_test_tickets'`)) as unknown as [Row[]];
+  const [surveys, runs, postbacks, ints, sups, tests] = await Promise.all([
     run(sql`SELECT p.*, i.name AS integration, i.code AS int_code FROM partner_surveys p JOIN integrations i ON i.id = p.integration_id
       ORDER BY p.status = 'live' DESC, p.last_synced_at DESC, p.cpi DESC LIMIT 1000`),
     run(sql`SELECT r.*, i.name AS integration FROM partner_sync_runs r JOIN integrations i ON i.id = r.integration_id ORDER BY r.id DESC LIMIT 100`),
     run(sql`SELECT b.*, i.name AS integration FROM partner_postbacks b JOIN integrations i ON i.id = b.integration_id ORDER BY b.id DESC LIMIT 200`),
     run(sql`SELECT DISTINCT i.id, i.code, i.name, i.environment, i.health FROM integrations i JOIN partner_sync_runs r ON r.integration_id = i.id ORDER BY i.name`),
+    run(sql`SELECT id, code, name FROM suppliers WHERE status = 'active' AND traffic_status = 'enabled' ORDER BY name`),
+    Number(hasTests.c) ? run(sql`SELECT k.*, s.name AS supplier, u.name AS by_name, d.final_status, d.outcome FROM partner_test_tickets k JOIN suppliers s ON s.id = k.supplier_id
+      LEFT JOIN users u ON u.id = k.created_by LEFT JOIN routing_decisions d ON d.session_ref = k.session_ref ORDER BY k.id DESC LIMIT 20`) : Promise.resolve([] as Row[]),
   ]);
 
   const list = surveys.map((r) => {
     const quotas = json<Quota[]>(r.quotas) ?? [], targeting = json<Question[]>(r.targeting) ?? [];
     return {
       id: Number(r.id), integration: String(r.integration), externalId: String(r.external_id), name: s(r.name) ?? `Survey ${r.external_id}`,
-      country: s(r.country), language: s(r.language), device: s(r.device), cpi: n(r.cpi), loi: n(r.loi), ir: n(r.ir),
+      country: s(r.country), countryCode: s(r.country_code), language: s(r.language), device: s(r.device), cpi: n(r.cpi), loi: n(r.loi), ir: n(r.ir),
       target: n(r.target_n), remaining: n(r.remaining_n), completes: n(r.completes), status: String(r.status),
       quotas: quotas.map((q) => ({ name: q.quotaName ?? q.title ?? `Quota ${q.id}`, target: q.quotaN, completes: q.cmp, remaining: q.RemainingN, open: String(q.quotaStatus).toLowerCase() === "open" })),
       targeting: targeting.map((q) => ({ key: q.QuestionKey, text: q.QuestionText,
@@ -56,6 +60,10 @@ export async function loadPartnerInventory() {
     postbacks: postbacks.map((b) => ({ id: Number(b.id), integration: String(b.integration), token: String(b.token), pid: s(b.pid), partnerStatus: s(b.partner_status), status: String(b.status),
       revenue: n(b.revenue), survey: s(b.external_survey_id), signature: String(b.signature), repeats: Number(b.repeats), receivedAt: iso(b.received_at) })),
     integrations: ints.map((i) => ({ id: Number(i.id), code: String(i.code), name: String(i.name), environment: String(i.environment), health: String(i.health) })),
+    suppliers: sups.map((x) => ({ value: String(x.id), label: `${x.name} (${x.code})` })),
+    countries: [...new Set(list.filter((x) => x.status === "live").map((x) => x.countryCode).filter((c): c is string => !!c))].sort(),
+    tests: tests.map((k) => ({ id: Number(k.id), supplier: String(k.supplier), by: s(k.by_name), profile: s(k.profile), createdAt: iso(k.created_at), usedAt: iso(k.used_at),
+      expired: !k.used_at && Date.parse(String(iso(k.expires_at))) < Date.now(), session: s(k.session_ref), txn: s(k.transaction_code), status: s(k.final_status), outcome: s(k.outcome) })),
     queued: syncRuns.some((r) => r.outcome === "queued" || r.outcome === "running"),
     kpi: {
       live: live.length, closed24h: list.filter((x) => x.closedAt && Date.parse(x.closedAt) > dayAgo).length,

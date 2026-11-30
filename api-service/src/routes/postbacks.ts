@@ -9,6 +9,7 @@ import { INNOVATEMR_CODE, integrationId } from "../db/migrate.js";
 import { STATUS_MAP } from "../adapters/innovatemr/types.js";
 import { checkUrl } from "../lib/signature.js";
 import { logCall } from "../lib/api-log.js";
+import { findSession, recordOutcome, type Outcome } from "../engine/session.js";
 
 type PostbackQuery = { token?: string; pid?: string; status?: string; revenue?: string; surveyId?: string; trackId?: string; hash?: string };
 
@@ -38,6 +39,9 @@ export async function postbackRoutes(app: FastifyInstance) {
       [intId, p.token.slice(0, 80), p.pid?.slice(0, 80) ?? null, p.status, mapped.status, p.revenue && !Number.isNaN(Number(p.revenue)) ? Number(p.revenue) : null,
         p.surveyId?.slice(0, 40) ?? null, p.trackId?.slice(0, 80) ?? null, signature, req.ip, JSON.stringify(p), now()],
     );
-    return done(200, { ok: true, status: mapped.status, duplicate: r.affectedRows === 2 });
+    /* a postback for a respondent we routed settles (or corrects) that session */
+    const session = p.trackId ? await findSession(p.trackId) : null;
+    const settled = session ? await recordOutcome(session, mapped.status as Outcome, p.status, p.revenue && !Number.isNaN(Number(p.revenue)) ? Number(p.revenue) : null, "postback") : null;
+    return done(200, { ok: true, status: mapped.status, duplicate: r.affectedRows === 2, session: session ? (settled?.changed ? "updated" : "unchanged") : "not found" });
   });
 }

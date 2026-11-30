@@ -8,7 +8,8 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
 import { PagedTable } from "@/components/client-pagination";
-import { SurveyDetailButton, SyncNowButton } from "./inventory-ui";
+import Link from "next/link";
+import { SurveyDetailButton, SyncNowButton, TestEntryButton } from "./inventory-ui";
 
 export const metadata: Metadata = { title: "Partner Inventory" };
 export const dynamic = "force-dynamic";
@@ -49,7 +50,10 @@ export default async function PartnerInventory() {
   return (
     <>
       <PageHeader title="Partner Inventory" crumbs={crumbs} description={description}
-        actions={canSync && d.integrations.map((i) => <SyncNowButton key={i.id} integrationId={i.id} name={i.name} busy={d.syncRuns.some((r) => r.integrationId === i.id && (r.outcome === "queued" || r.outcome === "running"))} />)} />
+        actions={canSync && <div className="flex flex-wrap gap-1.5">
+          <TestEntryButton suppliers={d.suppliers} countries={d.countries} surveys={d.list.filter((x) => x.status === "live").map((x) => ({ id: x.id, name: `${x.name} (#${x.externalId})`, country: x.countryCode }))} />
+          {d.integrations.map((i) => <SyncNowButton key={i.id} integrationId={i.id} name={i.name} busy={d.syncRuns.some((r) => r.integrationId === i.id && (r.outcome === "queued" || r.outcome === "running"))} />)}
+        </div>} />
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Live Partner Surveys" value={k.live} hint={`${k.closed24h} closed in the last 24 h`} hintTone="plain" tone="success" icon={<Icon name="fas fa-poll" />} />
@@ -86,6 +90,23 @@ export default async function PartnerInventory() {
             })} />
         </div>
       </Card>
+
+      {d.tests.length > 0 && <Card className="mb-4">
+        <CardHeader title="Recent Test Entries" description="Admin test respondents: what routing did with each and how it ended. Tests earn and cost nothing and are never sent to the supplier." icon={<Icon name="fas fa-vial" />} />
+        <div className="overflow-x-auto">
+          <PagedTable colSpan={5} entity="tests" pageSize={5}
+            head={<thead><tr className="bg-[#f7f9fc]">{["Created", "Supplier and Profile", "Result", "Journey", ""].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
+            rows={d.tests.map((t) => (
+              <tr key={t.id}>
+                <td className={`${td} whitespace-nowrap`}>{when(t.createdAt)}<div className={sub}>by {t.by ?? "—"}</div></td>
+                <td className={td}>{t.supplier}<div className={sub}>{t.profile}</div></td>
+                <td className={td}>{t.status ? <StatusBadge value={t.status === "Complete" ? "active" : t.status === "In Survey" ? "pending" : t.outcome === "Blocked" ? "failed" : "closed"} label={`${t.outcome === "Routed" ? "" : `${t.outcome} • `}${t.status}`} />
+                  : <span className={sub}>{t.expired ? "Link expired unused" : t.usedAt ? "Opened" : "Link not opened yet"}</span>}</td>
+                <td className={td}>{t.txn ? <Link href={`/traffic/transactions/${t.txn}`} className="font-semibold text-primary hover:text-gold">{t.txn}</Link> : t.session ? <Link href={`/traffic/sessions?session=${t.session}`} className="font-semibold text-primary hover:text-gold">{t.session}</Link> : "—"}</td>
+                <td className={td}>{t.txn && <Link href={`/traffic/sessions?session=${t.session}`} className={sub}>session</Link>}</td>
+              </tr>))} />
+        </div>
+      </Card>}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>

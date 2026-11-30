@@ -6,6 +6,7 @@ import { pool } from "./db/pool.js";
 import { readKey } from "./lib/auth.js";
 import { v1Routes } from "./routes/v1.js";
 import { postbackRoutes } from "./routes/postbacks.js";
+import { respondentRoutes } from "./routes/respondent.js";
 import { startScheduler } from "./workers/scheduler.js";
 
 const app = Fastify({
@@ -29,6 +30,7 @@ app.setErrorHandler((err, req, reply) => {
 
 await app.register(v1Routes, { prefix: "/api/v1" });
 await app.register(postbackRoutes);
+await app.register(respondentRoutes);
 
 await migrate();
 const stopScheduler = await startScheduler(app.log);

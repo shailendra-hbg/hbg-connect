@@ -65,7 +65,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
                 <tr key={t.id} className="hover:bg-[#fafbfd]">
                   <td className={td}><Link href={`/traffic/transactions/${t.code}`} className="font-mono text-[11px] font-semibold text-primary hover:text-gold">{t.code}</Link>
                     <div className={sub}><Link href={`/traffic/sessions?session=${t.session}`} className="hover:text-primary">{t.session}</Link>{t.attempt > 1 ? ` • attempt ${t.attempt}` : ""}</div></td>
-                  <td className={td}>{t.survey ? <><span className="font-semibold text-primary">{t.survey}</span><div className={sub}>{t.client}{t.project ? ` • ${t.project}` : ""}</div></> : <span className={sub}>blocked before routing</span>}</td>
+                  <td className={td}>{t.survey ? <><span className="font-semibold text-primary">{t.survey}</span><div className={sub}>{t.client}{t.project ? ` • ${t.project}` : ""}</div></> : t.partner ? <><span className="font-semibold text-primary">{t.partner.detail || "Partner survey"}</span><div className={sub}>{t.partner.name}</div></> : <span className={sub}>blocked before routing</span>}</td>
                   <td className={td}>{t.supplier}<div className={`${sub} font-mono`}>{t.respondent}</div></td>
                   <td className={`${td} whitespace-nowrap`}>{when(t.entry)}</td>
                   <td className={td}>{t.loi == null ? <span className={sub}>—</span> : `${(t.loi / 60).toFixed(1)} min`}</td>

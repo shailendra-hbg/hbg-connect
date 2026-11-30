@@ -1,15 +1,16 @@
 "use client";
 
-/* Partner Inventory: Sync Now and the survey detail (targeting and quotas) */
+/* Partner Inventory: Sync Now, the survey detail (targeting and quotas) and Live Test Entry */
 
-import { useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Modal } from "@/components/ui/modal";
+import { Input, Label, Select } from "@/components/ui/form";
 import type { PartnerInventory } from "@/lib/partner-inventory";
-import { queuePartnerSync } from "./actions";
+import { createTestEntry, queuePartnerSync } from "./actions";
 
 export function SyncNowButton({ integrationId, name, busy }: { integrationId: number; name: string; busy: boolean }) {
   const [pending, start] = useTransition();
@@ -51,4 +52,56 @@ export function SurveyDetailButton({ s }: { s: Survey }) {
       </div>
     </Modal>}
   </>;
+}
+
+type Opt = { value: string; label: string };
+
+/* Live Test: pick a supplier and a respondent profile, get a one-time entry link, and walk it through */
+type TestProps = { suppliers: Opt[]; countries: string[]; surveys: { id: number; name: string; country: string | null }[] };
+
+export function TestEntryButton(props: TestProps) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button type="button" size="sm" variant="light" onClick={() => setOpen(true)}><Icon name="fas fa-vial" className="mr-1" />Test Entry</Button>
+    {open && <Modal open onClose={() => setOpen(false)} title="Live Test Entry" icon={<Icon name="fas fa-vial" />} size="md">
+      <TestEntryForm {...props} close={() => setOpen(false)} />
+    </Modal>}
+  </>;
+}
+
+/* mounted fresh each time the modal opens, so a used link never shows again */
+function TestEntryForm({ suppliers, countries, surveys, close }: TestProps & { close: () => void }) {
+  const [country, setCountry] = useState(countries[0] ?? "");
+  const [state, action, pending] = useActionState(createTestEntry, undefined);
+  const router = useRouter();
+  useEffect(() => {
+    if (state?.error) toast.error(state.error);
+    else if (state?.url) router.refresh();
+  }, [state, router]);
+  const lbl = "text-[11px] font-semibold text-[#7b8497]";
+  return (
+      <form action={action} className="space-y-3 p-4 text-xs">
+        <p className="text-[#606980]">Sends a test respondent through the real security checks and routing. It earns and costs nothing and is never sent to the supplier. The link works once, for 30 minutes.</p>
+        <div><Label htmlFor="t-sup">Supplier</Label><Select id="t-sup" name="supplierId" required defaultValue={suppliers[0]?.value}>{suppliers.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</Select></div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <div><Label htmlFor="t-cc">Country</Label><Select id="t-cc" name="country" value={country} onChange={(e) => setCountry(e.target.value)}>{countries.map((c) => <option key={c}>{c}</option>)}</Select></div>
+          <div><Label htmlFor="t-age">Age</Label><Input id="t-age" name="age" type="number" min={13} max={99} defaultValue={35} /></div>
+          <div><Label htmlFor="t-g">Gender</Label><Select id="t-g" name="gender" defaultValue="Female"><option value="">Not sent</option><option>Male</option><option>Female</option></Select></div>
+          <div><Label htmlFor="t-d">Device</Label><Select id="t-d" name="device" defaultValue="Desktop"><option>Desktop</option><option>Mobile</option><option>Tablet</option></Select></div>
+        </div>
+        <div><Label htmlFor="t-s">Survey</Label><Select id="t-s" name="survey" defaultValue=""><option value="">Best match (let routing choose)</option>
+          {surveys.filter((s) => s.country === country).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></div>
+        {state?.url && <div className="rounded-[7px] border border-[#cdebd9] bg-[#f1faf5] p-2.5">
+          <div className="mb-1 font-semibold text-[#18a660]">Test link ready</div>
+          <code className="block break-all text-[11px] text-[#39435d]">{state.url}</code>
+        </div>}
+        <div className="flex justify-end gap-1 border-t border-[#e9ecef] pt-3">
+          <Button type="button" variant="light" size="sm" onClick={close}>Close</Button>
+          {state?.url
+            ? <Button type="button" size="sm" onClick={() => { window.open(state.url, "_blank", "noopener"); close(); }}><Icon name="fas fa-external-link-alt" />Open as Respondent</Button>
+            : <Button type="submit" size="sm" disabled={pending || !suppliers.length || !countries.length}>{pending && <Icon name="fas fa-spinner fa-spin" />}Create Test Link</Button>}
+        </div>
+        <p className={lbl}>Then open Recent Test Entries on this page to follow the journey.</p>
+      </form>
+  );
 }

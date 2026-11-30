@@ -19,6 +19,8 @@ import {
   AddEndpointButton, AddIpButton, ChangeLog, EndpointsTable, IntegrationSwitcher, IpList, LifecycleCard, RotateButton, SecretField,
   type ChangeRow, type EndpointRow,
 } from "./api-config-view";
+import { LinksCard } from "./links-card";
+import { apiPublicUrl, loadSupplierLinks } from "@/lib/supplier-links";
 
 const DAY = 86400000;
 const P95_TARGET = 500; // ms
@@ -50,11 +52,12 @@ export default async function SupplierApiConfiguration({ params, searchParams }:
   const canWrite = hasPermission(user.permissions, "suppliers", "write");
   const now = Date.now();
 
-  const [[s], ints, owners] = await Promise.all([
+  const [[s], ints, owners, links] = await Promise.all([
     db.select().from(suppliers).where(eq(suppliers.id, id)),
     db.select({ i: integrations, owner: users.name }).from(integrations).leftJoin(users, eq(integrations.ownerId, users.id))
       .where(and(eq(integrations.supplierId, id), eq(integrations.type, "supply"))).orderBy(desc(sql`${integrations.environment} = 'production'`), integrations.id),
     userOptions(),
+    loadSupplierLinks(id),
   ]);
   const sel = ints.find((r) => r.i.id === Number(sp.int)) ?? ints[0];
   const i = sel?.i;
@@ -166,6 +169,8 @@ export default async function SupplierApiConfiguration({ params, searchParams }:
           </div>
         </Card>
       </div>
+
+      {links && <LinksCard supplierId={id} code={s.code} entryBase={apiPublicUrl()} links={links} canEdit={canWrite} />}
 
       <Card className="mb-[10px]">
         <CardHeader icon={<Icon name="fas fa-code" />} iconTone="green" title="API Endpoints" description="Callable supplier integration interfaces"
