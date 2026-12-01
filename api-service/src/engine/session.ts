@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { exec, now, q } from "../db/pool.js";
 import type { Check, Entry } from "./security.js";
 import type { Candidate, RoutingResult } from "./routing.js";
+import type { HbgSurvey } from "./hbg-survey.js";
 
 /* what HBG keeps of each complete; the supplier is paid the rest */
 export const MARGIN = 0.3;
@@ -38,13 +39,13 @@ const securityStep = (checks: Check[]): Step => {
 };
 
 /** blocked by a security check or nothing fits: recorded as a session with no transaction */
-export async function recordRejected(e: Entry, checks: Check[], routing: RoutingResult | null, started: number) {
+export async function recordRejected(e: Entry, checks: Check[], routing: Pick<RoutingResult, "steps" | "attempts"> | null, started: number, quotaFull = false, reason?: string | null) {
   const blocked = checks.some((c) => !c.ok);
   const steps: Step[] = [entryStep(e), securityStep(checks), ...(routing?.steps ?? []), { stage: "Outcome", text: blocked ? "Sent back to the supplier as a security terminate." : "No partner survey fits; sent back to the supplier.", res: "fail" }];
   const ref = sessionRef();
   await decision(e, ref, "", blocked ? "Blocked" : "No Match", blocked ? "Security term" : "Returned", steps, routing?.attempts ?? [],
-    checks.filter((c) => !c.ok).map((c) => c.reason ?? c.name).concat(blocked ? [] : ["No eligible survey"]), started, null);
-  return { outcome: blocked ? "security" as const : "terminate" as const, ref };
+    checks.filter((c) => !c.ok).map((c) => c.reason ?? c.name).concat(blocked ? [] : [reason ?? "No eligible survey"]), started, null);
+  return { outcome: blocked ? "security" as const : quotaFull ? "quota_full" as const : "terminate" as const, ref };
 }
 
 /** routed: creates the session, the transaction and the partner session; returns the token to send as trackId */
@@ -65,7 +66,29 @@ export async function recordRouted(e: Entry, checks: Check[], routing: RoutingRe
   return { token, ref, code };
 }
 
-export type SessionRow = { id: number; token: string; transaction_id: number; decision_id: number; supplier_id: number; rid: string; pid: string; status: string; partner_status: string | null; supplier_cpi: number | null; is_test: number };
+/** routed straight to one of HBG's own surveys (Supply API entry link) */
+export async function recordRoutedHbg(e: Entry, checks: Check[], steps: Step[], s: HbgSurvey, started: number) {
+  const ref = sessionRef(), code = txnCode(), token = `T${hex(10)}`;
+  const clientCpi = e.test ? 0 : Number(s.cpi), supplierCpi = e.test ? 0 : Number(s.sup_cpi ?? 0);
+  const all: Step[] = [entryStep(e), securityStep(checks), ...steps,
+    { stage: "Redirect", text: `Sent to the client survey for ${s.code} ${s.name}.`, res: "ok" }, { stage: "Outcome", text: "Respondent is in the client survey.", res: "ok" }];
+  const attempts = [{ surveyId: s.id, code: s.code, name: s.name, score: 100, ok: true, text: "Qualified, redirected to client" }];
+  const r = await exec(
+    `INSERT INTO routing_decisions (session_ref, txn_ref, respondent_ref, supplier_id, country, language, device, outcome, final_status, survey_id, loi_min, ms, steps, attempts, reasons, created_at)
+     VALUES (?, ?, ?, ?, ?, 'English', ?, 'Routed', 'In Survey', ?, ?, ?, ?, ?, '[]', ?)`,
+    [ref, code, e.pid, e.supplierId, e.country || "--", e.device, s.id, s.loi, Date.now() - started, JSON.stringify(all), JSON.stringify(attempts), now()]);
+  const t = await exec(
+    `INSERT INTO traffic_transactions (code, session_ref, decision_id, attempt_no, survey_id, project_id, client_id, supplier_id, integration_id, respondent_ref, country, device, entry_at, client_entry_at,
+       hbg_status, redirect_status, postback_status, client_cpi, supplier_cpi, termination_detail)
+     VALUES (?, ?, ?, 1, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'In Survey', 'Pending', 'Not sent', ?, ?, ?)`,
+    [code, ref, r.insertId, s.id, s.project_id, s.client_id, e.supplierId, e.pid, e.country, e.device.slice(0, 10), now(), now(), clientCpi, supplierCpi, e.test ? "TEST • Supplier test link" : null]);
+  await exec(`INSERT INTO partner_sessions (token, integration_id, partner_survey_id, survey_id, transaction_id, decision_id, supplier_id, rid, pid, ip, supplier_cpi, is_test, created_at)
+     VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [token, s.id, t.insertId, r.insertId, e.supplierId, e.rid, e.pid, e.ip, supplierCpi, e.test ? 1 : 0, now()]);
+  await event(t.insertId, "Client Redirect", `Redirected to the client survey (${s.code})`);
+  return { token, ref, code };
+}
+
+export type SessionRow = { id: number; token: string; transaction_id: number; decision_id: number; supplier_id: number; rid: string; pid: string; status: string; partner_status: string | null; supplier_cpi: number | null; is_test: number; survey_id: number | null };
 
 export const findSession = async (token: string) => (await q<SessionRow>("SELECT * FROM partner_sessions WHERE token = ?", [token]))[0] ?? null;
 
@@ -82,6 +105,11 @@ export async function recordOutcome(s: SessionRow, outcome: Outcome, partnerStat
       loi_sec = COALESCE(loi_sec, TIMESTAMPDIFF(SECOND, client_entry_at, ?)), client_cpi = IF(? = 'complete' AND ? IS NOT NULL, ?, client_cpi), postback_status = ? WHERE id = ?`,
     [status, partnerStatus, outcome.replace("_", " "), REASON[outcome], ts, ts, outcome, s.is_test ? null : revenue, revenue, s.is_test ? "Not sent" : "Pending", s.transaction_id]);
   await exec("UPDATE routing_decisions SET final_status = ? WHERE id = ?", [status, s.decision_id]);
+  if (s.survey_id && !s.is_test && (outcome === "complete") !== (s.status === "complete")) {
+    const d = outcome === "complete" ? 1 : -1;
+    await exec("UPDATE surveys SET completes = GREATEST(0, completes + ?) WHERE id = ?", [d, s.survey_id]);
+    await exec("UPDATE survey_suppliers SET completes = GREATEST(0, completes + ?) WHERE survey_id = ? AND supplier_id = ?", [d, s.survey_id, s.supplier_id]);
+  }
   if (final) await event(s.transaction_id, "Status Mapping", `Corrected by the partner's postback: ${s.status} → ${outcome}`);
   else {
     await event(s.transaction_id, "Client Return", `Partner ${source === "postback" ? "postback" : "redirect"} with status ${partnerStatus}`);

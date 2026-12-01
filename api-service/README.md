@@ -22,6 +22,18 @@ npm run sync:innovatemr     # one inventory sync by hand
 | `GET /api/v1/me` | API key | Who the key belongs to (client or supplier) |
 | `GET /postbacks/innovatemr?token=&pid=&status=&revenue=&surveyId=&trackId=&hash=` | HMAC-SHA256 signed URL | Stores InnovateMR status postbacks. Repeats of a token are counted, not stored twice |
 
+### HBG Supply API (for supply partners)
+
+This API is compatible with the legacy CRM Supply API: it keeps the same paths and the `ResponseCode / Message / Data` shape. Docs are at **`/docs/supply`**. The key goes in the `token` header and must be a supplier key. `Supplierid` is optional and must match the key.
+
+| Route | What it returns |
+|---|---|
+| `GET /webservices/survey/send_supplier_data` (also `/api/v1/supply/projects`) | Live and paused HBG surveys allocated to the supplier, with the supplier's own CPI, quota, remaining quota and qualifications (question ids and option numbers from the question list, with per-answer quotas), plus `entry_live_url` and `entry_test_url` |
+| `GET /webservices/survey/get_master_data/country` and `.../language` | Master data lists |
+| `GET`/`POST /webservices/survey/get_master_data/question` | The question library for a `country_id` and `language_id` (sent as query parameters or a JSON body, which also works on GET) |
+
+The entry links (`/entry?sup=…&sv=SUR-…&rid=…`) send the respondent straight to that HBG survey after the security, allocation, market, device, targeting and quota checks. The client returns the respondent at `/c/<client code>/<complete|terminate|quotafull|security|error>?rid=<token>`, the same format as each client's redirect rules. A complete counts toward the survey and the supplier's allocation. `mode=test` links are free and never reach the supplier. With `MOCK_CLIENT_SURVEYS=true`, respondents go to a local stand-in for the client survey.
+
 ### Respondent journey (browser redirects)
 
 | Route | What it does |

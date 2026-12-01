@@ -2,7 +2,9 @@
    1. GET /entry?sup=SUP-000002&rid=abc&country=US&age=34&gender=Male   supplier sends a respondent
    2. security checks → routing → 302 to the partner survey (pid + trackId)
    3. GET /return/innovatemr?trackId=…&status=1&revenue=…&hash=…       partner sends them back
-   4. 302 to the supplier's redirect URL for that outcome */
+   4. 302 to the supplier's redirect URL for that outcome
+   With sv=<HBG survey code> (Supply API entry links) the respondent goes straight to that HBG survey's client link,
+   and the client sends them back to /c/<client code>/<status>?rid=<token>. */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
@@ -11,7 +13,8 @@ import { STATUS_MAP } from "../adapters/innovatemr/types.js";
 import { checkUrl, signUrl } from "../lib/signature.js";
 import { pidOf, runSecurity, type Entry } from "../engine/security.js";
 import { route } from "../engine/routing.js";
-import { findSession, markSupplierRedirect, recordOutcome, recordRejected, recordRouted, supplierRedirect, type Outcome } from "../engine/session.js";
+import { findSession, markSupplierRedirect, recordOutcome, recordRejected, recordRouted, recordRoutedHbg, supplierRedirect, type Outcome } from "../engine/session.js";
+import { checkHbgSurvey } from "../engine/hbg-survey.js";
 
 const baseUrl = (req: FastifyRequest) => config.publicUrl || `${req.protocol}://${req.headers.host}`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -22,7 +25,7 @@ const page = (reply: FastifyReply, code: number, title: string, body: string) =>
 a.b{display:block;margin:8px 0;padding:11px 14px;border-radius:8px;background:#14324a;color:#fff;text-decoration:none;text-align:center}a.b.alt{background:#eef1f5;color:#14324a}
 small{color:#8d95a7}</style></head><body><div class="c">${body}</div></body></html>`);
 
-type EntryQuery = { sup?: string; rid?: string; country?: string; age?: string; gender?: string; device?: string; ps?: string; test?: string };
+type EntryQuery = { sup?: string; rid?: string; country?: string; age?: string; gender?: string; device?: string; ps?: string; sv?: string; mode?: string; test?: string };
 
 export async function respondentRoutes(app: FastifyInstance) {
   app.get<{ Querystring: EntryQuery }>("/entry", async (req, reply) => {
@@ -44,7 +47,8 @@ export async function respondentRoutes(app: FastifyInstance) {
     }
     const rid = p.rid.slice(0, 80), ua = String(req.headers["user-agent"] ?? "");
     const e: Entry = {
-      test: ticketId != null, supplierId: sup.id, supplierCode: sup.code, rid, pid: pidOf(sup.id, rid), ip: req.ip, country: String(p.country ?? "").toUpperCase(),
+      /* admin ticket, or a supplier using its entry_test_url (mode=test): no money, no supplier redirect or postback */
+      test: ticketId != null || p.mode === "test", supplierId: sup.id, supplierCode: sup.code, rid, pid: pidOf(sup.id, rid), ip: req.ip, country: String(p.country ?? "").toUpperCase(),
       device: p.device ? p.device[0].toUpperCase() + p.device.slice(1).toLowerCase() : /Mobi|Android|iPhone/i.test(ua) ? "Mobile" : /iPad|Tablet/i.test(ua) ? "Tablet" : "Desktop",
       age: p.age && /^\d{1,3}$/.test(p.age) ? Number(p.age) : null, gender: p.gender ? p.gender[0].toUpperCase() + p.gender.slice(1).toLowerCase() : null,
     };
@@ -54,12 +58,32 @@ export async function respondentRoutes(app: FastifyInstance) {
     const checks = signature === "unchecked" || signature === "valid"
       ? [...(signature === "valid" ? [{ name: "Signature", ok: true, text: "Entry link signature is valid." }] : []), ...(await runSecurity(e))]
       : [{ name: "Signature", ok: false, text: `Entry link signature is ${signature === "missing" ? "missing" : "wrong (link altered or old secret)"}.`, reason: "Bad signature" }];
+    /* the end page for test respondents, the supplier's page for everyone else */
+    const back = async (outcome: Outcome) => (e.test ? `${baseUrl(req)}/end?status=${outcome}&test=1` : await supplierRedirect(sup.id, outcome, rid, baseUrl(req)));
+
+    if (p.sv) {
+      const hbg = checks.every((c) => c.ok) ? await checkHbgSurvey(e, p.sv.slice(0, 24)) : null;
+      if (!hbg?.survey || hbg.reason) {
+        const { outcome, ref } = await recordRejected(e, checks, hbg ? { steps: hbg.steps, attempts: [] } : null, started, hbg?.quotaFull, hbg?.reason);
+        if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ? WHERE id = ?", [ref, ticketId]);
+        return reply.redirect(await back(outcome), 302);
+      }
+      const s = hbg.survey, { token, ref, code } = await recordRoutedHbg(e, checks, hbg.steps, s, started);
+      if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ?, transaction_code = ? WHERE id = ?", [ref, code, ticketId]);
+      const link = (e.test && s.test_url) || s.survey_url || "";
+      /* the client link carries our token in place of {RID} (or in its entry parameter) */
+      const target = config.mockClientSurveys || !link
+        ? `${baseUrl(req)}/mock/client/survey?rid=${token}&client=${encodeURIComponent(s.client_code)}&survey=${encodeURIComponent(s.code)}`
+        : /\{RID\}/i.test(link) ? link.replace(/\{RID\}/gi, token) : `${link}${link.includes("?") ? "&" : "?"}${encodeURIComponent(s.entry_param || "rid")}=${token}`;
+      return reply.redirect(target, 302);
+    }
+
     const routing = checks.every((c) => c.ok) ? await route(e, p.ps ? Number(p.ps) || -1 : undefined) : null;
     if (!routing?.pick) {
       const { outcome, ref } = await recordRejected(e, checks, routing, started);
       if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ? WHERE id = ?", [ref, ticketId]);
       /* test respondents never go to the supplier */
-      return reply.redirect(ticketId != null ? `${baseUrl(req)}/end?status=${outcome}&test=1` : await supplierRedirect(sup.id, outcome, rid, baseUrl(req)), 302);
+      return reply.redirect(await back(outcome), 302);
     }
     const pick = routing.pick, { token, ref, code } = await recordRouted(e, checks, routing, pick, started);
     if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ?, transaction_code = ? WHERE id = ?", [ref, code, ticketId]);
@@ -68,6 +92,37 @@ export async function respondentRoutes(app: FastifyInstance) {
       ? `${baseUrl(req)}/mock/innovatemr/survey?trackId=${token}&pid=${e.pid}&survey=${pick.externalId}`
       : `${(e.test && pick.testEntryLink ? pick.testEntryLink : pick.entryLink).replace("[%%pid%%]", encodeURIComponent(e.pid)).replace("%%pid%%", encodeURIComponent(e.pid))}&trackId=${token}`;
     return reply.redirect(target, 302);
+  });
+
+  /* client survey returns, the format of each client's redirect rules: /c/CL-000001/complete?rid={rid} */
+  const CLIENT_STATUS: Record<string, [Outcome, string]> = {
+    complete: ["complete", "10"], terminate: ["terminate", "20"], quotafull: ["quota_full", "30"], quota_full: ["quota_full", "30"],
+    security: ["security", "40"], error: ["drop", "50"],
+  };
+  app.get<{ Params: { client: string; status: string }; Querystring: { rid?: string } }>("/c/:client/:status", async (req, reply) => {
+    const st = CLIENT_STATUS[req.params.status.toLowerCase()];
+    const s = req.query.rid ? await findSession(req.query.rid) : null;
+    if (!st || !s || !s.survey_id) return page(reply, 400, "Link error", "<h1>We could not find your survey session</h1><p>Please go back to the site you came from.</p>");
+    /* the token must belong to a survey of this client */
+    const [ok] = await q("SELECT 1 FROM surveys sv JOIN clients c ON c.id = sv.client_id WHERE sv.id = ? AND c.code = ?", [s.survey_id, req.params.client]);
+    if (!ok) return page(reply, 400, "Link error", "<h1>This link does not match the survey</h1>");
+    await recordOutcome(s, st[0], st[1], null, "redirect");
+    const fresh = (await findSession(s.token))!;
+    const url = s.is_test ? `${baseUrl(req)}/end?status=${fresh.status}&test=1` : await supplierRedirect(s.supplier_id, fresh.status as Outcome, s.rid, baseUrl(req));
+    await markSupplierRedirect(s, url);
+    return reply.redirect(url, 302);
+  });
+
+  /* development stand-in for a client's survey (MOCK_CLIENT_SURVEYS=true) */
+  app.get<{ Querystring: { rid?: string; client?: string; survey?: string } }>("/mock/client/survey", async (req, reply) => {
+    if (!config.mockClientSurveys) return reply.code(404).send({ error: "not_found" });
+    const { rid = "", client = "", survey = "" } = req.query;
+    const [sv] = await q<{ name: string }>("SELECT name FROM surveys WHERE code = ?", [survey]);
+    const link = (st: string) => esc(`${baseUrl(req)}/c/${encodeURIComponent(client)}/${st}?rid=${encodeURIComponent(rid)}`);
+    return page(reply, 200, "Mock client survey", `<small>MOCK CLIENT SURVEY ${esc(survey)} • ${esc(client)}</small><h1>${esc(sv?.name ?? "Survey")}</h1>
+      <p>This page stands in for the client's questionnaire. Pick how the respondent's attempt ends:</p>
+      <a class="b" href="${link("complete")}">Complete</a><a class="b alt" href="${link("terminate")}">Terminate</a>
+      <a class="b alt" href="${link("quotafull")}">Quota full</a><a class="b alt" href="${link("security")}">Security</a>`);
   });
 
   /* register with InnovateMR as the redirect for every status:

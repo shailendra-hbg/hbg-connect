@@ -54,6 +54,10 @@ export async function migrate() {
   if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'is_test'")).length)
     await exec("ALTER TABLE partner_sessions ADD COLUMN is_test TINYINT(1) NOT NULL DEFAULT 0");
 
+  /* sessions can also go to HBG's own surveys (Supply API entry links), not only partner surveys */
+  if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'survey_id'")).length)
+    await exec("ALTER TABLE partner_sessions ADD COLUMN survey_id INT NULL AFTER partner_survey_id, MODIFY integration_id INT NULL, MODIFY partner_survey_id INT NULL");
+
   /* supplier postbacks: attempts so far, for retries */
   if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'postback_attempts'")).length)
     await exec("ALTER TABLE partner_sessions ADD COLUMN postback_attempts INT NOT NULL DEFAULT 0, ADD COLUMN postback_next_at DATETIME NULL");

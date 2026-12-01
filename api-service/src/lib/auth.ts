@@ -18,6 +18,9 @@ const TTL = 60_000;
 export function readKey(req: FastifyRequest): string | null {
   const h = req.headers["x-api-key"];
   if (typeof h === "string" && h) return h.trim();
+  /* the legacy HBG Supply API sends the key in a "token" header */
+  const t = req.headers.token;
+  if (typeof t === "string" && t) return t.trim();
   const a = req.headers.authorization;
   if (a?.startsWith("Bearer ")) return a.slice(7).trim();
   return null;

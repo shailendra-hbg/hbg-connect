@@ -19,6 +19,8 @@ export const config = {
   syncIntervalMin: num(process.env.SYNC_INTERVAL_MIN, 15),
   /** mock = record supplier postbacks without calling the supplier; live = really call their postback URL */
   supplierPostbackMode: process.env.SUPPLIER_POSTBACK_MODE === "live" ? "live" as const : "mock" as const,
+  /** send respondents to a local stand-in instead of the client survey URL (development) */
+  mockClientSurveys: process.env.MOCK_CLIENT_SURVEYS !== "false",
   innovatemr: {
     mode: mode(process.env.INNOVATEMR_MODE),
     baseUrl: process.env.INNOVATEMR_BASE_URL ?? "",
