@@ -8,8 +8,8 @@ It assumes a Linux VPS (Ubuntu 22.04 or 24.04). On another host the steps are th
 
 | Part | Folder | Port (local) | Public address (example) |
 |---|---|---|---|
-| Admin app (Next.js) | `web/` | 3000 | `https://admin-staging.hbgconnect.com` |
-| API service (Fastify) | `api-service/` | 4000 | `https://api-staging.hbgconnect.com` |
+| Admin app (Next.js) | `web/` | 3000 | `https://admin-staging.hbg-connect.com` |
+| API service (Fastify) | `api-service/` | 4000 | `https://api-staging.hbg-connect.com` |
 | MySQL / MariaDB | – | 3306 (local only) | not public |
 
 Caddy sits in front of both apps and provides HTTPS (free Let's Encrypt certificates). Run **one** api-service process only, because its sync worker and rate limit live in memory.
@@ -22,10 +22,10 @@ Do this in **hPanel** (hpanel.hostinger.com) → **VPS**:
 2. **Root password / SSH key:** VPS → *Settings* (or *Overview*) → set the root password, or better, add your SSH public key. Note the VPS **IP address** shown on the overview.
 3. **Firewall:** VPS → *Security* → *Firewall*. Create a rule set that allows TCP **22**, **80** and **443** only, and attach it to this VPS. MySQL (3306), 3000 and 4000 stay closed to the internet.
 4. **DNS:** where the domain is managed (Hostinger: *Domains* → your domain → *DNS / Nameservers* → *DNS records*), add two **A records** pointing to the VPS IP:
-   - `admin-staging` → VPS IP
-   - `api-staging` → VPS IP
+   - `admin-staging` → VPS IP (admin-staging.hbg-connect.com)
+   - `api-staging` → VPS IP (api-staging.hbg-connect.com)
 
-   Wait until `ping admin-staging.<your domain>` answers with the VPS IP; this can take from a few minutes to a few hours.
+   Wait until `ping admin-staging.hbg-connect.com` answers with the VPS IP; this can take from a few minutes to a few hours.
 5. **Log in** from your computer (PowerShell): `ssh root@<VPS IP>`.
 6. **Create a deploy user** instead of working as root:
 
@@ -77,8 +77,8 @@ cd web && npm ci && cd ../api-service && npm ci --omit=dev && cd ..
 ```ini
 DATABASE_URL=mysql://hbg:A-LONG-RANDOM-PASSWORD@127.0.0.1:3306/hbg_connect
 AUTH_SECRET=<node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))">
-APP_URL=https://admin-staging.hbgconnect.com
-API_PUBLIC_URL=https://api-staging.hbgconnect.com
+APP_URL=https://admin-staging.hbg-connect.com
+API_PUBLIC_URL=https://api-staging.hbg-connect.com
 MAIL_API_URL=https://api.hbg-tech.com/send-mail/
 MAIL_API_KEY=<mail key>
 MAIL_FROM=no-reply@highbeamglobal.ae
@@ -91,7 +91,7 @@ NODE_ENV=production
 DATABASE_URL=mysql://hbg:A-LONG-RANDOM-PASSWORD@127.0.0.1:3306/hbg_connect
 PORT=4000
 HOST=127.0.0.1
-PUBLIC_URL=https://api-staging.hbgconnect.com
+PUBLIC_URL=https://api-staging.hbg-connect.com
 SYNC_INTERVAL_MIN=15
 # staging keeps the stand-ins on
 INNOVATEMR_MODE=mock
@@ -130,10 +130,10 @@ On its first start the API service creates its own tables and the InnovateMR cli
 `/etc/caddy/Caddyfile`:
 
 ```
-admin-staging.hbgconnect.com {
+admin-staging.hbg-connect.com {
     reverse_proxy 127.0.0.1:3000
 }
-api-staging.hbgconnect.com {
+api-staging.hbg-connect.com {
     reverse_proxy 127.0.0.1:4000
 }
 ```
