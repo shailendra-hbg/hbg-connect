@@ -344,6 +344,11 @@ export const suppliers = mysqlTable("suppliers", {
   notes: text("notes"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  /* Respondent Links (api-service): redirect + postback URLs as JSON, and the entry-link signing secret.
+     entry_secret must never be sent to the browser. */
+  redirectUrls: text("redirect_urls"),
+  entrySecret: varchar("entry_secret", { length: 64 }),
+  requireSignedEntry: boolean("require_signed_entry").notNull().default(false),
 });
 
 export const apiCredentials = mysqlTable(
@@ -355,7 +360,7 @@ export const apiCredentials = mysqlTable(
     integrationId: int("integration_id"), // api-settings.php: the integration it belongs to
     label: varchar("label", { length: 120 }).notNull(),
     credType: varchar("cred_type", { length: 30 }).notNull().default("API key"),
-    keyPrefix: varchar("key_prefix", { length: 16 }).notNull(),
+    keyPrefix: varchar("key_prefix", { length: 40 }).notNull(),
     keyHash: varchar("key_hash", { length: 100 }).notNull(),
     environment: varchar("environment", { length: 20 }).notNull().default("production"),
     status: varchar("status", { length: 20 }).notNull().default("active"),

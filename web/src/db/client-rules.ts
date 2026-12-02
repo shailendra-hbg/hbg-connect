@@ -22,6 +22,7 @@ export async function seedClientRules(db: Exec) {
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("db/client-rules.ts")) {
   (async () => {
+    (await import("./guard")).refuseInProduction("db/client-rules.ts");
     const { config } = await import("dotenv"); config({ path: ".env.local" }); config();
     const { drizzle } = await import("drizzle-orm/mysql2"); const mysql = (await import("mysql2/promise")).default;
     const conn = mysql.createPool({ uri: process.env.DATABASE_URL! });

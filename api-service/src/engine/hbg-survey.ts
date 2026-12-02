@@ -3,6 +3,7 @@
 
 import { q } from "../db/pool.js";
 import type { Entry } from "./security.js";
+import { fullQuotaFor } from "./quotas.js";
 
 export type HbgSurvey = {
   id: number; code: string; name: string; project_id: number; client_id: number; client_code: string; status: string; cpi: number; loi: number;
@@ -37,22 +38,28 @@ export async function checkHbgSurvey(e: Entry, ref: string): Promise<HbgCheck> {
   if (s.required_completes > 0 && s.completes >= s.required_completes) return fail(`${s.code} has all ${s.required_completes} completes.`, "Survey full", true);
   if (s.max_completes > 0 && s.sup_completes >= s.max_completes) return fail(`This supplier has delivered its ${s.max_completes} completes on ${s.code}.`, "Supplier cap reached", true);
   if (country(s) && e.country && country(s) !== e.country) return fail(`${s.code} is for ${country(s)}, the respondent is in ${e.country}.`, "Wrong market");
+  /* one attempt per respondent per survey: a supplier's respondent id may not enter again (test links excepted) */
+  if (!e.test) {
+    const [seen] = await q<{ status: string; created_at: Date }>("SELECT status, created_at FROM partner_sessions WHERE survey_id = ? AND pid = ? AND is_test = 0 ORDER BY id LIMIT 1", [s.id, e.pid]);
+    if (seen) return fail(`This respondent already entered ${s.code} (${seen.status.replace("_", " ")}); repeat entries are not allowed.`, "Duplicate entry");
+  }
   steps.push({ stage: "Eligibility", text: `${s.code} ${s.name} is live and allocated to this supplier (${s.sup_completes}/${s.max_completes || "∞"} completes).`, res: "ok" });
 
   /* device: "All devices", "Desktop only", "Desktop & Mobile"… */
   if (!/all/i.test(s.device) && !norm(s.device).includes(norm(e.device))) return fail(`${s.code} accepts ${s.device}; the respondent is on ${e.device}.`, "Device");
 
   /* targeting the respondent profile can answer: age bands and gender */
-  const quals = await q<{ code: string; answers: string }>("SELECT code, answers FROM survey_qualifications WHERE survey_id = ?", [s.id]);
+  /* one row per question, whatever way the admin saved it (QUAL-AGE with a row per band, or QUAL_AGE with a list) */
+  const quals = await q<{ code: string; answers: string }>(`SELECT survey_id, REPLACE(UPPER(code), '-', '_') AS code, MIN(question) AS question,
+        GROUP_CONCAT(answers ORDER BY sort_order, id SEPARATOR ', ') AS answers
+       FROM survey_qualifications WHERE survey_id = ? GROUP BY survey_id, REPLACE(UPPER(code), '-', '_') ORDER BY survey_id, MIN(sort_order), MIN(id)`, [s.id]);
   for (const ql of quals) {
     if (ql.code === "QUAL_AGE" && e.age != null && !ageFits(ql.answers, e.age)) return fail(`Age ${e.age} is outside ${ql.answers}.`, "Targeting");
     if (ql.code === "QUAL_GENDER" && e.gender && !ql.answers.split(",").map(norm).includes(norm(e.gender))) return fail(`Gender ${e.gender} is not targeted (${ql.answers}).`, "Targeting");
   }
-  /* a closed quota for exactly this respondent's gender means over quota */
-  if (e.gender) {
-    const [full] = await q<{ name: string }>("SELECT name FROM survey_quotas WHERE survey_id = ? AND (status <> 'open' OR achieved >= target) AND LOWER(criteria) = LOWER(?)", [s.id, `Gender is ${e.gender}`]);
-    if (full) return fail(`Quota ${full.name} is full.`, "Quota full", true);
-  }
+  /* a full or closed hard quota this respondent would count toward means over quota */
+  const full = await fullQuotaFor(s.id, { age: e.age, gender: e.gender });
+  if (full) return fail(`Quota ${full.name} is ${full.status === "closed" ? "closed" : `full (${full.achieved}/${full.target})`}.`, "Quota full", true);
   steps.push({ stage: "Targeting", text: `Fits ${quals.length ? quals.map((x) => x.code.replace("QUAL_", "").toLowerCase()).join(", ") : "the open targeting"} and open quotas.`, res: "ok" });
   return { survey: s, steps, reason: null, quotaFull: false };
 }

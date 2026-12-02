@@ -60,6 +60,14 @@ export function SecretResult({ keyValue, secret, onClose, title = "Credential Ge
       <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[.45px] text-[#8c94a6]">{keyValue ? "API Secret" : "Signing Secret"}</div>
       <div className="break-all rounded-[7px] border border-[#e1e7ed] bg-[#f8fafc] px-3 py-2 font-mono text-xs text-[#39435d]">{secret}</div>
       <Button size="sm" className="mt-2 rounded-[7px]" onClick={() => copy(secret, "Secret")}><Icon name="far fa-copy" />Copy Secret</Button>
+      {keyValue && (
+        /* what the API expects in the token header: key and secret joined by a dot */
+        <div className="mt-4 rounded-[7px] border border-[#cdebd9] bg-[#f1faf5] p-3">
+          <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[.45px] text-[#18a660]">Full Token (send this as the API token)</div>
+          <div className="break-all font-mono text-xs text-[#39435d]">{keyValue}.{secret}</div>
+          <Button size="sm" className="mt-2 rounded-[7px]" onClick={() => copy(`${keyValue}.${secret}`, "Full token")}><Icon name="far fa-copy" />Copy Full Token</Button>
+        </div>
+      )}
     </Modal>
   );
 }

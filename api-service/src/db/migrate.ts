@@ -58,6 +58,10 @@ export async function migrate() {
   if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'survey_id'")).length)
     await exec("ALTER TABLE partner_sessions ADD COLUMN survey_id INT NULL AFTER partner_survey_id, MODIFY integration_id INT NULL, MODIFY partner_survey_id INT NULL");
 
+  /* the respondent profile sent on entry, so a complete can be counted against the right quotas */
+  if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'age'")).length)
+    await exec("ALTER TABLE partner_sessions ADD COLUMN age INT NULL, ADD COLUMN gender VARCHAR(20) NULL, ADD COLUMN country VARCHAR(2) NULL, ADD COLUMN device VARCHAR(10) NULL");
+
   /* supplier postbacks: attempts so far, for retries */
   if (!(await q("SHOW COLUMNS FROM partner_sessions LIKE 'postback_attempts'")).length)
     await exec("ALTER TABLE partner_sessions ADD COLUMN postback_attempts INT NOT NULL DEFAULT 0, ADD COLUMN postback_next_at DATETIME NULL");
@@ -75,6 +79,28 @@ export async function migrate() {
       [INNOVATEMR_CODE],
     );
   }
+  await ensurePartnerClient();
+}
+
+/* InnovateMR is the buyer of the work routed to its surveys, so it is a client like Toluna or PureSpectrum:
+   its completes then show under that client in Transactions, Client Billing and the client filters. */
+export async function ensurePartnerClient() {
+  const [it] = await q<{ id: number; client_id: number | null }>("SELECT id, client_id FROM integrations WHERE code = ?", [INNOVATEMR_CODE]);
+  if (!it || it.client_id) return;
+  let [c] = await q<{ id: number; code: string }>("SELECT id, code FROM clients WHERE name = 'InnovateMR'");
+  if (!c) {
+    const [{ n }] = await q<{ n: number }>("SELECT COALESCE(MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED)), 0) + 1 AS n FROM clients WHERE code LIKE 'CL-%'");
+    const code = `CL-${String(n).padStart(6, "0")}`;
+    const r = await exec(`INSERT INTO clients (code, name, type, status, country, region, api_enabled, integration_type, api_health, industry, website, environment, currency, payment_terms, notes, created_at, updated_at)
+      VALUES (?, 'InnovateMR', 'Sample Marketplace', 'active', 'United States', 'North America', 1, 'REST API', 'healthy', 'Market Research', 'https://www.innovatemr.com', 'sandbox', 'USD', 'Net 30',
+        'Demand partner: surveys come from the InnovateMR Supplier API (INT-IMR-001).', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [code]);
+    c = { id: r.insertId, code };
+    const [{ m }] = await q<{ m: number }>("SELECT COALESCE(MAX(CAST(SUBSTRING(code, 5) AS UNSIGNED)), 0) + 1 AS m FROM organizations WHERE code LIKE 'ORG-%'");
+    await exec(`INSERT INTO organizations (code, name, legal_name, type, country, status, created_at, client_id, client_type, currency, payment_terms, entity_id, website, api_connected, updated_at)
+      VALUES (?, 'InnovateMR', 'InnovateMR LLC', 'Client', 'United States', 'Active', UTC_TIMESTAMP(), ?, 'Sample marketplace', 'USD', 'Net 30', 1, 'https://www.innovatemr.com', 1, UTC_TIMESTAMP())`,
+      [`ORG-${String(m).padStart(4, "0")}`, c.id]);
+  }
+  await exec("UPDATE integrations SET client_id = ? WHERE id = ?", [c.id, it.id]);
 }
 
 export async function integrationId(code: string): Promise<number> {

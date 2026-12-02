@@ -1,6 +1,6 @@
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
-import { config } from "./config.js";
+import { checkProductionConfig, config } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { pool } from "./db/pool.js";
 import { readKey } from "./lib/auth.js";
@@ -36,6 +36,7 @@ await app.register(respondentRoutes);
 await app.register(supplyRoutes);
 await app.register(docsRoutes);
 
+checkProductionConfig(app.log);
 await migrate();
 const stopScheduler = await startScheduler(app.log);
 

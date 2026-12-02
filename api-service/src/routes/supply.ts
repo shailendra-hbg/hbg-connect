@@ -72,7 +72,9 @@ export async function supplyRoutes(app: FastifyInstance) {
 
     const ids = rows.map((r) => Number(r.id)), lib = await questions();
     const [quals, quotas] = await Promise.all([
-      q<{ survey_id: number; code: string; question: string; answers: string }>("SELECT survey_id, code, question, answers FROM survey_qualifications WHERE survey_id IN (?) ORDER BY survey_id, sort_order, id", [ids]),
+      q<{ survey_id: number; code: string; question: string; answers: string }>(`SELECT survey_id, REPLACE(UPPER(code), '-', '_') AS code, MIN(question) AS question,
+        GROUP_CONCAT(answers ORDER BY sort_order, id SEPARATOR ', ') AS answers
+       FROM survey_qualifications WHERE survey_id IN (?) GROUP BY survey_id, REPLACE(UPPER(code), '-', '_') ORDER BY survey_id, MIN(sort_order), MIN(id)`, [ids]),
       q<{ survey_id: number; name: string; criteria: string; target: number; achieved: number; status: string }>("SELECT survey_id, name, criteria, target, achieved, status FROM survey_quotas WHERE survey_id IN (?)", [ids]),
     ]);
     const entry = `${base(req)}/entry?sup=${encodeURIComponent(sup.code)}`;
@@ -86,7 +88,7 @@ export async function supplyRoutes(app: FastifyInstance) {
         const quotaFor = (label: string) => qs.find((x) => norm(x.criteria).endsWith(norm(label)) || norm(x.name) === norm(label));
         const quotaOut = (label: string, key: Record<string, unknown>) => { const x = quotaFor(label); return x ? { ...key, quota: String(x.target), remaining: String(Math.max(0, x.target - x.achieved)), status: x.status } : null; };
         if (def?.type === "range" || /^\d/.test(answers[0] ?? "")) {
-          const range = answers.map((a) => a.replace(/\s+/g, "").replace("–", "-").replace(/^(\d+)\+$/, "$1-99"));
+          const range = answers.map((a) => a.replace(/\s+/g, "").replace(/[–—]/g, "-").replace(/^(\d+)\+$/, "$1-99"));
           return { question_id: String(def?.id ?? ql.code), question_code: ql.code, title: def?.title ?? ql.question.toUpperCase(), control_type: CONTROL.range,
             range: range.map((x) => ({ range: x })), quota: answers.map((a, i) => quotaOut(a, { range: range[i] })).filter(Boolean) };
         }
@@ -99,7 +101,7 @@ export async function supplyRoutes(app: FastifyInstance) {
       return {
         survey_id: String(id), survey_code: String(r.code), survey_name: String(r.name), survey_country: String(r.country_name ?? r.country), survey_country_code: String(r.country),
         survey_language: String(r.language), survey_category: String(r.project_type ?? "Consumer"), survey_currency: String(r.currency),
-        audience_type: my.some((x) => /INDUSTRY|JOB|COMPANY|DEPARTMENT|DECISION/.test(x.code)) ? "B2B" : "B2C",
+        audience_type: /b2b|business/i.test(String(r.project_type ?? "")) || my.some((x) => /INDUSTRY|JOB|COMPANY|DEPARTMENT|DECISION/.test(x.code)) ? "B2B" : "B2C",
         collects_pii: "No", application_download: "No", facial_coding: "No",
         incidence_rate: String(r.ir), length_of_interview: String(r.loi), cost_per_interview: Number(r.sup_cpi).toFixed(2),
         quota: String(quota), remaining_quota: String(Math.max(0, quota - Number(r.sup_completes))),

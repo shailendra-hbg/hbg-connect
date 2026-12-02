@@ -28,3 +28,22 @@ export const config = {
     hashSecret: process.env.INNOVATEMR_HASH_SECRET ?? "",
   },
 };
+
+/* In production (NODE_ENV=production) a missing setting stops the service at start with a clear message,
+   instead of building localhost links or calling a partner without keys. Mock modes are allowed (staging)
+   but reported, so nobody runs production on stand-ins by mistake. */
+export function checkProductionConfig(log: { warn: (msg: string) => void }) {
+  if (process.env.NODE_ENV !== "production") return;
+  const problems: string[] = [];
+  if (!/^mysql:\/\//.test(process.env.DATABASE_URL ?? "")) problems.push("DATABASE_URL is not set");
+  if (!/^https:\/\//.test(config.publicUrl)) problems.push("PUBLIC_URL must be the public https:// address of this service");
+  if (config.innovatemr.mode !== "mock" && !config.innovatemr.token) problems.push(`INNOVATEMR_TOKEN is required when INNOVATEMR_MODE=${config.innovatemr.mode}`);
+  if (config.innovatemr.mode !== "mock" && !config.innovatemr.hashSecret) problems.push("INNOVATEMR_HASH_SECRET is required so partner redirects and postbacks can be verified");
+  if (problems.length) throw new Error(`HBG Connect API cannot start in production:\n  - ${problems.join("\n  - ")}\nSet these in api-service/.env (see .env.example).`);
+  const mocks = [
+    config.innovatemr.mode === "mock" && "INNOVATEMR_MODE=mock (fake partner inventory)",
+    config.mockClientSurveys && "MOCK_CLIENT_SURVEYS is on (respondents see a stand-in, not the client survey)",
+    config.supplierPostbackMode === "mock" && "SUPPLIER_POSTBACK_MODE=mock (supplier postbacks are recorded, not sent)",
+  ].filter(Boolean);
+  if (mocks.length) log.warn(`Running with stand-ins; fine for staging, not for production: ${mocks.join("; ")}`);
+}

@@ -77,6 +77,7 @@ export async function seedDuplicates(db: Exec) {
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("db/duplicates.ts")) {
   (async () => {
+    (await import("./guard")).refuseInProduction("db/duplicates.ts");
     const { config } = await import("dotenv");
     config({ path: ".env.local" }); config();
     const mysql = (await import("mysql2/promise")).default;

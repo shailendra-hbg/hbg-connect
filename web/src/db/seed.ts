@@ -1,5 +1,6 @@
 /* Seed script: `npm run db:seed` (wipes and refills all tables). */
 import { readFileSync } from "node:fs";
+import { refuseInProduction } from "./guard";
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
@@ -44,6 +45,7 @@ const daysFromNow = (d: number) => new Date(Date.now() + d * 86400000);
 const pad = (n: number, w = 6) => String(n).padStart(w, "0");
 
 async function main() {
+  refuseInProduction("db:seed");
   const pool = utcSessions(mysql.createPool({ uri: process.env.DATABASE_URL!, connectionLimit: 4 }));
   const db = drizzle(pool, { schema: s, mode: "default" });
 

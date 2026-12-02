@@ -136,6 +136,7 @@ export async function seedRoutingDecisions(db: Exec) {
 /* standalone: npx tsx src/db/routing-decisions.ts */
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("db/routing-decisions.ts")) {
   (async () => {
+    (await import("./guard")).refuseInProduction("db/routing-decisions.ts");
     const { config } = await import("dotenv");
     config({ path: ".env.local" }); config();
     const mysql = (await import("mysql2/promise")).default;

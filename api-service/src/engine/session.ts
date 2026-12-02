@@ -7,6 +7,7 @@ import { exec, now, q } from "../db/pool.js";
 import type { Check, Entry } from "./security.js";
 import type { Candidate, RoutingResult } from "./routing.js";
 import type { HbgSurvey } from "./hbg-survey.js";
+import { countQuotas } from "./quotas.js";
 
 /* what HBG keeps of each complete; the supplier is paid the rest */
 export const MARGIN = 0.3;
@@ -56,12 +57,12 @@ export async function recordRouted(e: Entry, checks: Check[], routing: RoutingRe
     { stage: "Redirect", text: `Sent to partner survey #${pick.externalId} ${pick.name}.`, res: "ok" }, { stage: "Outcome", text: "Respondent is in the partner survey.", res: "ok" }];
   const decisionId = await decision(e, ref, code, "Routed", "In Survey", steps, routing.attempts, [], started, pick.loi);
   const t = await exec(
-    `INSERT INTO traffic_transactions (code, session_ref, decision_id, attempt_no, survey_id, supplier_id, integration_id, respondent_ref, country, device, entry_at, client_entry_at,
+    `INSERT INTO traffic_transactions (code, session_ref, decision_id, attempt_no, survey_id, client_id, supplier_id, integration_id, respondent_ref, country, device, entry_at, client_entry_at,
        hbg_status, redirect_status, postback_status, client_cpi, supplier_cpi, termination_detail)
-     VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, 'In Survey', 'Pending', 'Not sent', ?, ?, ?)`,
-    [code, ref, decisionId, e.supplierId, pick.integrationId, e.pid, e.country, e.device.slice(0, 10), now(), now(), e.test ? 0 : pick.cpi, supplierCpi, `${e.test ? "TEST • " : ""}Partner survey #${pick.externalId}`]);
-  await exec(`INSERT INTO partner_sessions (token, integration_id, partner_survey_id, transaction_id, decision_id, supplier_id, rid, pid, ip, supplier_cpi, is_test, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [token, pick.integrationId, pick.id, t.insertId, decisionId, e.supplierId, e.rid, e.pid, e.ip, supplierCpi, e.test ? 1 : 0, now()]);
+     VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'In Survey', 'Pending', 'Not sent', ?, ?, ?)`,
+    [code, ref, decisionId, pick.clientId, e.supplierId, pick.integrationId, e.pid, e.country, e.device.slice(0, 10), now(), now(), e.test ? 0 : pick.cpi, supplierCpi, `${e.test ? "TEST • " : ""}Partner survey #${pick.externalId}`]);
+  await exec(`INSERT INTO partner_sessions (token, integration_id, partner_survey_id, transaction_id, decision_id, supplier_id, rid, pid, ip, supplier_cpi, is_test, age, gender, country, device, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [token, pick.integrationId, pick.id, t.insertId, decisionId, e.supplierId, e.rid, e.pid, e.ip, supplierCpi, e.test ? 1 : 0, e.age, e.gender, e.country || null, e.device.slice(0, 10), now()]);
   await event(t.insertId, "Client Redirect", `Redirected to partner survey #${pick.externalId} (${pick.name})`);
   return { token, ref, code };
 }
@@ -82,13 +83,13 @@ export async function recordRoutedHbg(e: Entry, checks: Check[], steps: Step[], 
        hbg_status, redirect_status, postback_status, client_cpi, supplier_cpi, termination_detail)
      VALUES (?, ?, ?, 1, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'In Survey', 'Pending', 'Not sent', ?, ?, ?)`,
     [code, ref, r.insertId, s.id, s.project_id, s.client_id, e.supplierId, e.pid, e.country, e.device.slice(0, 10), now(), now(), clientCpi, supplierCpi, e.test ? "TEST • Supplier test link" : null]);
-  await exec(`INSERT INTO partner_sessions (token, integration_id, partner_survey_id, survey_id, transaction_id, decision_id, supplier_id, rid, pid, ip, supplier_cpi, is_test, created_at)
-     VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [token, s.id, t.insertId, r.insertId, e.supplierId, e.rid, e.pid, e.ip, supplierCpi, e.test ? 1 : 0, now()]);
+  await exec(`INSERT INTO partner_sessions (token, integration_id, partner_survey_id, survey_id, transaction_id, decision_id, supplier_id, rid, pid, ip, supplier_cpi, is_test, age, gender, country, device, created_at)
+     VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [token, s.id, t.insertId, r.insertId, e.supplierId, e.rid, e.pid, e.ip, supplierCpi, e.test ? 1 : 0, e.age, e.gender, e.country || null, e.device.slice(0, 10), now()]);
   await event(t.insertId, "Client Redirect", `Redirected to the client survey (${s.code})`);
   return { token, ref, code };
 }
 
-export type SessionRow = { id: number; token: string; transaction_id: number; decision_id: number; supplier_id: number; rid: string; pid: string; status: string; partner_status: string | null; supplier_cpi: number | null; is_test: number; survey_id: number | null };
+export type SessionRow = { id: number; token: string; transaction_id: number; decision_id: number; supplier_id: number; rid: string; pid: string; status: string; partner_status: string | null; supplier_cpi: number | null; is_test: number; survey_id: number | null; age: number | null; gender: string | null };
 
 export const findSession = async (token: string) => (await q<SessionRow>("SELECT * FROM partner_sessions WHERE token = ?", [token]))[0] ?? null;
 
@@ -105,15 +106,31 @@ export async function recordOutcome(s: SessionRow, outcome: Outcome, partnerStat
       loi_sec = COALESCE(loi_sec, TIMESTAMPDIFF(SECOND, client_entry_at, ?)), client_cpi = IF(? = 'complete' AND ? IS NOT NULL, ?, client_cpi), postback_status = ? WHERE id = ?`,
     [status, partnerStatus, outcome.replace("_", " "), REASON[outcome], ts, ts, outcome, s.is_test ? null : revenue, revenue, s.is_test ? "Not sent" : "Pending", s.transaction_id]);
   await exec("UPDATE routing_decisions SET final_status = ? WHERE id = ?", [status, s.decision_id]);
-  if (s.survey_id && !s.is_test && (outcome === "complete") !== (s.status === "complete")) {
+  /* timeline first (return, mapping), then what the outcome changed (quotas) */
+  const who = s.survey_id ? "Client" : "Partner";
+  if (final) await event(s.transaction_id, "Status Mapping", `Corrected by the ${who.toLowerCase()}'s postback: ${s.status} → ${outcome}`);
+  else {
+    await event(s.transaction_id, "Client Return", `${who} ${source === "postback" ? "postback" : "redirect"} with status ${partnerStatus}`);
+    await event(s.transaction_id, "Status Mapping", `${who} status ${partnerStatus} → ${status}`);
+  }
+  const toggled = !s.is_test && (outcome === "complete") !== (s.status === "complete");
+  if (toggled && !s.survey_id) {
+    const [t] = await q<{ code: string; client_id: number | null; client_cpi: number; supplier_cpi: number }>("SELECT code, client_id, client_cpi, supplier_cpi FROM traffic_transactions WHERE id = ?", [s.transaction_id]);
+    if (t?.client_id && outcome === "complete") await exec(`INSERT INTO finance_transactions (code, completed_at, month, survey_id, supplier_id, client_id, respondent_ref, client_cpi, supplier_cpi, review)
+      VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, 'Pending')`, [t.code, ts, ts.slice(0, 7), s.supplier_id, t.client_id, s.pid.slice(0, 20), revenue ?? t.client_cpi, t.supplier_cpi]);
+    else if (t) await exec("DELETE FROM finance_transactions WHERE code = ? AND survey_id = 0", [t.code]);
+  }
+  if (toggled && s.survey_id) {
     const d = outcome === "complete" ? 1 : -1;
     await exec("UPDATE surveys SET completes = GREATEST(0, completes + ?) WHERE id = ?", [d, s.survey_id]);
     await exec("UPDATE survey_suppliers SET completes = GREATEST(0, completes + ?) WHERE survey_id = ? AND supplier_id = ?", [d, s.survey_id, s.supplier_id]);
-  }
-  if (final) await event(s.transaction_id, "Status Mapping", `Corrected by the partner's postback: ${s.status} → ${outcome}`);
-  else {
-    await event(s.transaction_id, "Client Return", `Partner ${source === "postback" ? "postback" : "redirect"} with status ${partnerStatus}`);
-    await event(s.transaction_id, "Status Mapping", `Partner status ${partnerStatus} → ${status}`);
+    const quotas = await countQuotas(s.survey_id, { age: s.age, gender: s.gender }, d);
+    if (quotas.length) await event(s.transaction_id, "Quota", `${d > 0 ? "Counted toward" : "Taken back from"} ${quotas.join(", ")}`);
+    /* the complete becomes a billable line in Finance (pending client review), or leaves it when reversed */
+    const [t] = await q<{ code: string; client_id: number; client_cpi: number; supplier_cpi: number }>("SELECT code, client_id, client_cpi, supplier_cpi FROM traffic_transactions WHERE id = ?", [s.transaction_id]);
+    if (t && d > 0) await exec(`INSERT INTO finance_transactions (code, completed_at, month, survey_id, supplier_id, client_id, respondent_ref, client_cpi, supplier_cpi, review)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')`, [t.code, ts, ts.slice(0, 7), s.survey_id, s.supplier_id, t.client_id, s.pid.slice(0, 20), t.client_cpi, t.supplier_cpi]);
+    else if (t) await exec("DELETE FROM finance_transactions WHERE code = ? AND survey_id = ?", [t.code, s.survey_id]);
   }
   return { changed: true };
 }
