@@ -14,6 +14,29 @@ It assumes a Linux VPS (Ubuntu 22.04 or 24.04). On another host the steps are th
 
 Caddy sits in front of both apps and provides HTTPS (free Let's Encrypt certificates). Run **one** api-service process only, because its sync worker and rate limit live in memory.
 
+## 0. Hostinger VPS: first-time setup
+
+Do this in **hPanel** (hpanel.hostinger.com) → **VPS**:
+
+1. **Operating system:** VPS → *OS & Panel* → *Operating System* → choose plain **Ubuntu 24.04 64bit**, not an image with a control panel. Panel images (CyberPanel, CloudPanel and others) already take ports 80 and 443, and Caddy needs them. Changing the OS wipes the VPS, so only do it on a new or empty one.
+2. **Root password / SSH key:** VPS → *Settings* (or *Overview*) → set the root password, or better, add your SSH public key. Note the VPS **IP address** shown on the overview.
+3. **Firewall:** VPS → *Security* → *Firewall*. Create a rule set that allows TCP **22**, **80** and **443** only, and attach it to this VPS. MySQL (3306), 3000 and 4000 stay closed to the internet.
+4. **DNS:** where the domain is managed (Hostinger: *Domains* → your domain → *DNS / Nameservers* → *DNS records*), add two **A records** pointing to the VPS IP:
+   - `admin-staging` → VPS IP
+   - `api-staging` → VPS IP
+
+   Wait until `ping admin-staging.<your domain>` answers with the VPS IP; this can take from a few minutes to a few hours.
+5. **Log in** from your computer (PowerShell): `ssh root@<VPS IP>`.
+6. **Create a deploy user** instead of working as root:
+
+   ```bash
+   adduser hbg && usermod -aG sudo hbg
+   rsync --archive --chown=hbg:hbg ~/.ssh /home/hbg   # only if you added an SSH key
+   ```
+
+   Log in again as `ssh hbg@<VPS IP>` and continue below. The `sudo ufw` lines in step 7 are a second firewall on the server itself; keep both.
+7. **Snapshots:** VPS → *Backups / Snapshots*. Take a snapshot after the server works; Hostinger can restore the whole VPS from it.
+
 ## 1. Server basics
 
 ```bash
