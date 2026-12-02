@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { ymd } from "@/lib/db-time";
 
 /* PRD 11.15 / 11.14 Quality Reports: fraud, security terminations, client rejections and supplier quality, by
    supplier, project, client or country, plus hits by fraud rule. From Survey Performance and the fraud rule log. */
@@ -17,7 +18,8 @@ export async function loadQualityReport(sp: Sp = {}) {
   const view = QUALITY_VIEWS.some(([v]) => v === sp.view) ? sp.view! : "supplier";
   const n = Number(range);
   const [[{ last }]] = await Promise.all([run(sql`SELECT MAX(day) AS last FROM supplier_performance_daily`)]);
-  const lastDay = String(last).slice(0, 10), from = new Date(Date.parse(`${lastDay}T00:00:00Z`) - (n - 1) * 864e5).toISOString().slice(0, 10), pFrom = new Date(Date.parse(`${from}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
+  /* no performance data yet: the window ends today */
+  const lastDay = ymd(last) ?? new Date().toISOString().slice(0, 10), from = new Date(Date.parse(`${lastDay}T00:00:00Z`) - (n - 1) * 864e5).toISOString().slice(0, 10), pFrom = new Date(Date.parse(`${from}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
   const KEY = view === "supplier" ? sql`d.supplier_id` : view === "project" ? sql`s.project_id` : view === "client" ? sql`s.client_id` : sql`s.country`;
   const COLS = sql`SUM(d.starts) AS starts, SUM(d.completes) AS rec, SUM(d.security_terms) AS sec, SUM(d.fraud) AS fraud, SUM(d.duplicates) AS dup, SUM(d.speeders) AS speed, SUM(d.straightliners) AS straight, SUM(d.geo_mismatch) AS geo, SUM(d.rejected) AS rej`;
   const sup = sp.supplier ? sql`AND d.supplier_id = ${Number(sp.supplier)}` : sql``;

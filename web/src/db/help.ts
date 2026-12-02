@@ -62,6 +62,7 @@ export async function seedHelp(db: Exec) {
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("db/help.ts")) {
   (async () => {
+    (await import("./guard")).refuseInProduction("db/help.ts");
     const { config } = await import("dotenv");
     config({ path: ".env.local" }); config();
     const mysql = (await import("mysql2/promise")).default;

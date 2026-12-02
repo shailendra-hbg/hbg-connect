@@ -57,7 +57,8 @@ export default async function JourneyPage({ params }: { params: Promise<{ code: 
       <div className="mb-4 grid gap-4 lg:grid-cols-3">
         <Card><CardHeader title="Who and Where" icon={<Icon name="fas fa-user" />} />
           {info([["Supplier", `${j.supplier} (${j.supplierCode})`], ["Respondent", <span key="r" className="font-mono">{j.respondent}</span>], ["Market", `${j.country} • ${j.language} • ${j.device}`],
-            ["Survey", j.surveyId ? <Link key="s" href={`/surveys/${j.surveyId}`} className="hover:text-gold">{j.survey}<span className={`block ${sub}`}>{j.surveyName}</span></Link> : "None, blocked at entry"],
+            ["Survey", j.surveyId ? <Link key="s" href={`/surveys/${j.surveyId}`} className="hover:text-gold">{j.survey}<span className={`block ${sub}`}>{j.surveyName}</span></Link>
+              : j.integration ? <span key="p">{j.detail || "Partner survey"}<span className={`block ${sub}`}>{j.integration}</span></span> : "None, blocked at entry"],
             ["Project", j.projectId ? <Link key="p" href={`/projects/${j.projectId}`} className="hover:text-gold">{j.project}</Link> : "—"], ["Client", j.client || "—"]])}</Card>
         <Card><CardHeader title="Statuses" icon={<Icon name="fas fa-exchange-alt" />} />
           {info([["Client Returned", j.clientStatus ? <span key="c" className="font-mono">status={j.clientStatus}</span> : "Nothing yet"], ["Mapped Through", j.integration || "HBG Status Dictionary"],

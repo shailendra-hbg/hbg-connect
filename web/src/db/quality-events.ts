@@ -48,6 +48,7 @@ export async function seedQualityEvents(db: Exec) {
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("db/quality-events.ts")) {
   (async () => {
+    (await import("./guard")).refuseInProduction("db/quality-events.ts");
     const { config } = await import("dotenv");
     config({ path: ".env.local" }); config();
     const mysql = (await import("mysql2/promise")).default;

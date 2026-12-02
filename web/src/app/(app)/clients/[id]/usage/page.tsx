@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { Table } from "@/components/ui/table";
 import { FilterBar } from "@/components/filter-bar";
 import { Pagination } from "@/components/pagination";
+import { PagedTable } from "@/components/client-pagination";
 import { LatencyChart, RequestDetails, ResponseChart, UsageFilters, VolumeChart, type RequestRow } from "./usage-widgets";
 
 const HOUR = 3600000;
@@ -93,11 +94,12 @@ export default async function ClientUsage({ params, searchParams }: { params: Pr
   const limit = c.monthlyRequestLimit;
   const used = limit ? (monthTotal / limit) * 100 : 0;
 
-  /* endpoints */
+  /* endpoints: ids in the path (/getSurveyTargeting/4665209, /surveys/SUR-000001) are grouped as one endpoint */
+  const routeOf = (p: string) => p.split("?")[0].replace(/\/(\d+|[A-Z]{2,4}-\d{3,}|[0-9a-f]{16,}|[0-9a-f-]{36})(?=\/|$)/gi, "/{id}");
   const eps = new Map<string, { endpoint: string; method: string; n: number; bad: number; lat: number[] }>();
   for (const l of logs) {
-    const k = `${l.method} ${l.endpoint}`;
-    const e = eps.get(k) ?? { endpoint: l.endpoint, method: l.method, n: 0, bad: 0, lat: [] };
+    const route = routeOf(l.endpoint), k = `${l.method} ${route}`;
+    const e = eps.get(k) ?? { endpoint: route, method: l.method, n: 0, bad: 0, lat: [] };
     e.n++; if (l.statusCode >= 400) e.bad++; e.lat.push(l.latencyMs);
     eps.set(k, e);
   }
@@ -172,11 +174,10 @@ export default async function ClientUsage({ params, searchParams }: { params: Pr
         <Card className="mb-[10px] lg:col-span-8">
           <CardHeader icon={<Icon name="fas fa-list-ul" />} iconTone="orange" title="Endpoint Performance" description="Requests and success rate by endpoint"
             actions={<span className="text-[11px] text-[#6c757d]">{endpoints.length} endpoints</span>} />
-          <Table>
-            <thead><tr><th>Endpoint</th><th>Requests</th><th>Traffic</th><th>Success Rate</th><th>P95</th><th>Health</th></tr></thead>
-            <tbody>
-              {endpoints.length === 0 && <tr><td colSpan={6} className="dt-empty">No API requests for the selected filters.</td></tr>}
-              {endpoints.map((e) => (
+          {/* 10 endpoints per page */}
+          <PagedTable colSpan={6} pageSize={10} entity="endpoints" empty="No API requests for the selected filters."
+            head={<thead><tr><th>Endpoint</th><th>Requests</th><th>Traffic</th><th>Success Rate</th><th>P95</th><th>Health</th></tr></thead>}
+            rows={endpoints.map((e) => (
                 <tr key={`${e.method} ${e.endpoint}`}>
                   <td>
                     <div className="text-[11px] font-bold text-primary">{e.endpoint}</div>
@@ -192,9 +193,7 @@ export default async function ClientUsage({ params, searchParams }: { params: Pr
                     </span>
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
+              ))} />
           <div className="border-t border-[#edf0f4] px-4 py-2 text-[10px] text-[#6c757d]">Figures cover the selected date range, environment and API version.</div>
         </Card>
       </div>

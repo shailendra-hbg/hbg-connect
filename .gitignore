@@ -1,0 +1,14 @@
+# Local Claude Code settings
+.claude/
+
+# Office lock files (a document open in Word / PowerPoint / Excel)
+~$*
+
+# Environment files with secrets (each app has its own .env.example)
+.env
+.env.local
+.env.*.local
+
+# OS clutter
+Thumbs.db
+.DS_Store

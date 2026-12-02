@@ -37,6 +37,7 @@ export async function seedIntegrationTests(db: Exec) {
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("db/integration-tests.ts")) {
   (async () => {
+    (await import("./guard")).refuseInProduction("db/integration-tests.ts");
     const { config } = await import("dotenv"); config({ path: ".env.local" }); config();
     const mysql = (await import("mysql2/promise")).default; const { drizzle } = await import("drizzle-orm/mysql2"); const { utcSessions } = await import("./utc");
     const pool = utcSessions(mysql.createPool({ uri: process.env.DATABASE_URL! }));

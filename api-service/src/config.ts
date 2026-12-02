@@ -1,0 +1,49 @@
+import { config as load } from "dotenv";
+
+load({ path: ".env.local" });
+load();
+
+const num = (v: string | undefined, d: number) => (v == null || v === "" || Number.isNaN(Number(v)) ? d : Number(v));
+
+export type PartnerMode = "mock" | "sandbox" | "production";
+const mode = (v: string | undefined): PartnerMode => (v === "sandbox" || v === "production" ? v : "mock");
+
+export const config = {
+  databaseUrl: process.env.DATABASE_URL ?? "mysql://root@127.0.0.1:3306/hbg_connect",
+  port: num(process.env.PORT, 4000),
+  host: process.env.HOST ?? "127.0.0.1",
+  /** public address partners and respondents reach this service at (redirect and postback URLs); empty = the request host */
+  publicUrl: (process.env.PUBLIC_URL ?? "").replace(/\/$/, ""),
+  logLevel: process.env.LOG_LEVEL ?? "info",
+  rateLimitPerMin: num(process.env.RATE_LIMIT_PER_MIN, 120),
+  syncIntervalMin: num(process.env.SYNC_INTERVAL_MIN, 15),
+  /** mock = record supplier postbacks without calling the supplier; live = really call their postback URL */
+  supplierPostbackMode: process.env.SUPPLIER_POSTBACK_MODE === "live" ? "live" as const : "mock" as const,
+  /** send respondents to a local stand-in instead of the client survey URL (development) */
+  mockClientSurveys: process.env.MOCK_CLIENT_SURVEYS !== "false",
+  innovatemr: {
+    mode: mode(process.env.INNOVATEMR_MODE),
+    baseUrl: process.env.INNOVATEMR_BASE_URL ?? "",
+    token: process.env.INNOVATEMR_TOKEN ?? "",
+    hashSecret: process.env.INNOVATEMR_HASH_SECRET ?? "",
+  },
+};
+
+/* In production (NODE_ENV=production) a missing setting stops the service at start with a clear message,
+   instead of building localhost links or calling a partner without keys. Mock modes are allowed (staging)
+   but reported, so nobody runs production on stand-ins by mistake. */
+export function checkProductionConfig(log: { warn: (msg: string) => void }) {
+  if (process.env.NODE_ENV !== "production") return;
+  const problems: string[] = [];
+  if (!/^mysql:\/\//.test(process.env.DATABASE_URL ?? "")) problems.push("DATABASE_URL is not set");
+  if (!/^https:\/\//.test(config.publicUrl)) problems.push("PUBLIC_URL must be the public https:// address of this service");
+  if (config.innovatemr.mode !== "mock" && !config.innovatemr.token) problems.push(`INNOVATEMR_TOKEN is required when INNOVATEMR_MODE=${config.innovatemr.mode}`);
+  if (config.innovatemr.mode !== "mock" && !config.innovatemr.hashSecret) problems.push("INNOVATEMR_HASH_SECRET is required so partner redirects and postbacks can be verified");
+  if (problems.length) throw new Error(`HBG Connect API cannot start in production:\n  - ${problems.join("\n  - ")}\nSet these in api-service/.env (see .env.example).`);
+  const mocks = [
+    config.innovatemr.mode === "mock" && "INNOVATEMR_MODE=mock (fake partner inventory)",
+    config.mockClientSurveys && "MOCK_CLIENT_SURVEYS is on (respondents see a stand-in, not the client survey)",
+    config.supplierPostbackMode === "mock" && "SUPPLIER_POSTBACK_MODE=mock (supplier postbacks are recorded, not sent)",
+  ].filter(Boolean);
+  if (mocks.length) log.warn(`Running with stand-ins; fine for staging, not for production: ${mocks.join("; ")}`);
+}
