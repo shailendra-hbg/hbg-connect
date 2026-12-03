@@ -207,7 +207,7 @@ export function SurveyEditor({ projectId, survey: s, canWrite }: { projectId: nu
     <Card id="survey-editor" className="mb-[15px] scroll-mt-20">
       <CardHeader icon={<Icon name="fas fa-cog" />} iconTone="purple" title={`Configure Survey — ${s.name}`}
         description={`${s.code} • ${countryName(s.country)} • ${sourceLabel(s.source)}`} actions={<StatusBadge value={s.status} />} />
-      <div role="tablist" className="scroll-thin flex gap-1 overflow-x-auto border-b border-black/[.125] px-5">
+      <div role="tablist" className="scroll-thin flex gap-1 border-b border-black/[.125] px-5">
         {TABS.map(([k, label, icon]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={cn("-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors",

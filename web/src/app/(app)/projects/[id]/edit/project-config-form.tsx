@@ -7,7 +7,7 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import Link from "next/link";
 import { toast } from "sonner";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, ButtonLink, buttonVariants } from "@/components/ui/button";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/badge";
@@ -231,9 +231,9 @@ export function ProjectConfigForm({ action, project: p, clients, users, sync }: 
       </form>
 
       <div className="sticky bottom-0 z-10 -mx-[15px] -mb-[15px] mt-[15px] flex flex-wrap items-center justify-between gap-2 border-t border-[#e5eaf0] bg-white/95 px-6 py-3.5">
-        <Link href={`/projects/${p.id}`} className={buttonVariants({ variant: "secondary" })}><Icon name="fas fa-arrow-left" /> Cancel</Link>
+        <ButtonLink href={`/projects/${p.id}`} className="inline-flex items-center justify-center whitespace-nowrap border text-xs font-normal leading-[18px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-65 [&_i]:pr-[5px] [&_svg]:mr-[5px] [&_svg]:size-3.5 [&_svg]:shrink-0 rounded-[7px] border-primary bg-[rgb(32_38_84/8%)] text-primary hover:border-gold hover:bg-[linear-gradient(180deg,#ffd84d,#d9a800)] cursor-pointer px-4 py-2" variant="outline">Cancel</ButtonLink>
         <div className="flex gap-2">
-          <Button type="button" variant="light" onClick={reset}><Icon name="fas fa-undo" /> Reset</Button>
+          <Button className="bg-white hover:bg-[#f7f9fc] hover:text-primary inline-flex items-center justify-center whitespace-nowrap border-transparent text-xs font-normal leading-[18px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-65 [&_i]:pr-[5px] [&_svg]:mr-[5px] [&_svg]:size-3.5 [&_svg]:shrink-0 rounded-[7px] border-0 bg-[linear-gradient(180deg,#ffd84d,#d9a800)] text-[#1f2d3d] shadow-[0_10px_30px_-8px_rgba(245,197,24,.6)] cursor-pointer px-4 py-2" type="button" variant="light" onClick={reset}><Icon name="fas fa-undo" /> Reset</Button>
           <Button type="submit" form="projectConfigForm" disabled={pending}>{pending ? <Icon name="fas fa-spinner fa-spin" /> : <Icon name="fas fa-save" />} Save</Button>
         </div>
       </div>

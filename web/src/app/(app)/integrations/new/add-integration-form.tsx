@@ -185,10 +185,12 @@ export function AddIntegrationForm({ clients, suppliers, owners, nextCode }: { c
         </aside>
       </div>
 
-      <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-black/[.08] pt-4">
+      <div className="sticky bottom-0 z-10 -mx-[15px] -mb-[15px] mt-[15px] flex flex-wrap items-center justify-between gap-2 border-t border-[#e5eaf0] bg-white/95 px-6 py-3.5 shadow-[0_-4px_12px_rgba(40,50,80,.04)]">
         <ButtonLink href="/integrations" variant="outline">Cancel</ButtonLink>
-        <Button type="submit" name="mode" value="draft" variant="light" disabled={pending}><Icon name="far fa-save" className="mr-1" />Save Draft</Button>
-        <Button type="submit" name="mode" value="create" disabled={pending}><Icon name="fas fa-check" className="mr-1" />{pending ? "Saving..." : "Create Integration"}</Button>
+        <div className="flex gap-2">
+          <Button className="inline-flex items-center justify-center whitespace-nowrap border-transparent text-xs font-normal leading-[18px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-65 [&_i]:pr-[5px] [&_svg]:mr-[5px] [&_svg]:size-3.5 [&_svg]:shrink-0 rounded-[7px] border-0 bg-[linear-gradient(180deg,#ffd84d,#d9a800)] text-[#1f2d3d] shadow-[0_10px_30px_-8px_rgba(245,197,24,.6)] cursor-pointer px-4 py-2" type="submit" name="mode" value="draft" variant="light" disabled={pending}><Icon name="far fa-save" className="mr-1" />Save Draft</Button>
+          <Button type="submit" name="mode" value="create" disabled={pending}><Icon name="fas fa-check" className="mr-1" />{pending ? "Saving..." : "Create Integration"}</Button>
+        </div>
       </div>
 
       {created && (
