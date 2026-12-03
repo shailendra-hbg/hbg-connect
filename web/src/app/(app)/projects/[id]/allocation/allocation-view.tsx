@@ -94,7 +94,7 @@ export function AllocationView({ projectId, projectCode, canWrite, rows, surveys
               {usedSuppliers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </Select>
           </div>
-          <Button type="button" variant="light" onClick={reset}><Icon name="fas fa-undo" className="mr-1" />Reset Filters</Button>
+          <Button className="bg-[linear-gradient(180deg,rgb(32_38_84/70%),var(--primary))] text-white shadow-[0_10px_30px_-8px_rgba(32,38,84,.6)] cursor-pointer hover:text-white" type="button" variant="light" onClick={reset}><Icon name="fas fa-undo" className="mr-1" />Reset Filters</Button>
         </CardBody>
       </Card>
 

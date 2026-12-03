@@ -13,7 +13,7 @@ import { logout } from "@/app/login/actions";
 import { cn } from "@/lib/utils";
 
 const DESKTOP = "(min-width: 992px)";
-const PHOTO = "/img/user8-128x128.jpg";
+const PHOTO = "/img/profile.png";
 /* .btn + .btn-primary / .btn-warning from custom.css */
 const PILL = "inline-flex items-center gap-1 rounded-[30px] px-4 py-2 text-xs leading-[18px]";
 
@@ -92,12 +92,8 @@ function UserMenu({ user }: { user: User }) {
             </p>
           </div>
           <div className="border-t border-[#e9ecef]" />
-          <div className="flex items-center justify-between px-[2px] pt-[15px]">
+          <div className="flex items-center justify-center px-[2px] pt-[15px]">
             {/* no profile page yet: the original button is also href="#" */}
-            <button type="button" onClick={() => setMenu(false)}
-              className={cn(PILL, "bg-[linear-gradient(180deg,rgb(32_38_84/70%),var(--primary))] text-white shadow-btn")}>
-              <Icon name="fa fa-user-circle" /> Profile
-            </button>
             <form action={logout}>
               <button type="submit"
                 className={cn(PILL, "bg-[linear-gradient(180deg,#ffd84d,#d9a800)] text-[#1f2d3d] shadow-[0_10px_30px_-8px_rgba(245,197,24,.6)]")}>
