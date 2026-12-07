@@ -20,7 +20,7 @@ import { SecretResult, Warning } from "@/components/credential-ui";
 import { pageNumbers } from "@/components/pagination";
 import { cn } from "@/lib/utils";
 import {
-  addEndpoint, addIntegration, addSupplierIp, removeSupplierIp, rotateSupplierCredential, runIntegrationTest, testEndpoint, updateIntegration,
+  addEndpoint, addIntegration, addSupplierIp, createSupplierCredential, removeSupplierIp, rotateSupplierCredential, runIntegrationTest, testEndpoint, updateIntegration,
   type IpEntry, type SecretState, type TestResult,
 } from "./actions";
 
@@ -176,6 +176,22 @@ export function RotateButton({ credId }: { credId: number }) {
         <Warning className="mb-0">A new API key and secret will be issued and the current one stops working immediately. Share the new secret with the supplier before they send traffic.</Warning>
       </Modal>
       {result?.secret && <SecretResult keyValue={result.key} secret={result.secret} title="Credential Rotated" onClose={() => setResult(undefined)} />}
+    </>
+  );
+}
+
+export function GenerateKeyButton({ supplierId }: { supplierId: number }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<SecretState>();
+  const generate = () => start(async () => {
+    const r = await createSupplierCredential(supplierId);
+    if (r?.error) toast.error(r.error); else setResult(r);
+  });
+  return (
+    <>
+      <Button size="sm" onClick={generate} disabled={pending}>{pending ? <Icon name="fas fa-spinner fa-spin" /> : <Icon name="fas fa-key" />} Generate API Key</Button>
+      {result?.secret && <SecretResult keyValue={result.key} secret={result.secret} title="API Key Generated" onClose={() => { setResult(undefined); router.refresh(); }} />}
     </>
   );
 }

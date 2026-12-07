@@ -16,7 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { Table } from "@/components/ui/table";
 import { CopyField, Warning } from "@/components/credential-ui";
 import {
-  AddEndpointButton, AddIpButton, ChangeLog, EndpointsTable, IntegrationSwitcher, IpList, LifecycleCard, RotateButton, SecretField,
+  AddEndpointButton, AddIpButton, ChangeLog, EndpointsTable, IntegrationSwitcher, GenerateKeyButton, IpList, LifecycleCard, RotateButton, SecretField,
   type ChangeRow, type EndpointRow,
 } from "./api-config-view";
 import { LinksCard } from "./links-card";
@@ -147,7 +147,7 @@ export default async function SupplierApiConfiguration({ params, searchParams }:
         </Card>
         <Card className="mb-4 flex flex-col">
           <CardHeader icon={<Icon name="fas fa-key" />} iconTone="purple" title="Authentication" description="Secure credential reference"
-            actions={canWrite && cred && <RotateButton credId={cred.id} />} />
+            actions={canWrite && (cred ? <RotateButton credId={cred.id} /> : <GenerateKeyButton supplierId={id} />)} />
           <div className="p-5">
             <DetailRows items={[["Authentication Type", i?.authType ?? "—"], ["Credential Reference", cred ? `CRD-${pad(cred.id)}` : "—"]]} />
             {cred ? (

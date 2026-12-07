@@ -152,6 +152,27 @@ export async function runIntegrationTest(intId: number): Promise<TestResult> {
 
 export type SecretState = (ActionState & { key?: string; secret?: string }) | undefined;
 
+/** First key for a supplier that has none (rotate needs an existing one). The secret is shown once. */
+export async function createSupplierCredential(supplierId: number): Promise<SecretState> {
+  try {
+    const user = await assertPermission("suppliers");
+    const [sup] = await db.select({ id: suppliers.id, environment: suppliers.environment }).from(suppliers).where(eq(suppliers.id, supplierId));
+    if (!sup) return { error: "Supplier not found." };
+    const [active] = await db.select({ id: apiCredentials.id }).from(apiCredentials)
+      .where(and(eq(apiCredentials.ownerType, "supplier"), eq(apiCredentials.ownerId, supplierId), eq(apiCredentials.status, "active"))).limit(1);
+    if (active) return { error: "This supplier already has an active API key; rotate it instead." };
+    const secret = randomBytes(24).toString("base64url");
+    const prefix = `hbg_sup_${sup.environment === "production" ? "live" : "test"}_${randomBytes(3).toString("hex")}`;
+    const [res] = await db.insert(apiCredentials).values({
+      ownerType: "supplier", ownerId: supplierId, label: "Supply key", environment: sup.environment, keyPrefix: prefix, keyHash: await bcrypt.hash(secret, 10),
+    }).$returningId();
+    await audit(user.id, "created_credential", "supplier", supplierId, `generated ${sup.environment} API key ${prefix}`, { next: `CRD-${String(res.id).padStart(6, "0")}` });
+    return { ok: true, key: prefix, secret };
+  } catch (e) {
+    return errorState(e);
+  }
+}
+
 /** Rotate: issue a new key for the supplier and revoke the old one. The secret is shown once. */
 export async function rotateSupplierCredential(credId: number): Promise<SecretState> {
   try {
