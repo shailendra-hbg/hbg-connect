@@ -58,7 +58,7 @@ export async function respondentRoutes(app: FastifyInstance) {
     /* signed entry links: the supplier signs the whole link with its secret, &sig= last */
     const signature = !sup.require_signed_entry || ticketId != null ? "unchecked" : sup.entry_secret ? checkUrl(`${baseUrl(req)}${req.url}`, sup.entry_secret, "sig") : "missing";
     const checks = signature === "unchecked" || signature === "valid"
-      ? [...(signature === "valid" ? [{ name: "Signature", ok: true, text: "Entry link signature is valid." }] : []), ...(await runSecurity(e))]
+      ? [...(signature === "valid" ? [{ name: "Signature", ok: true, text: "Entry link signature is valid." }] : []), ...(await runSecurity(e, !!p.sv))]
       : [{ name: "Signature", ok: false, text: `Entry link signature is ${signature === "missing" ? "missing" : "wrong (link altered or old secret)"}.`, reason: "Bad signature" }];
     /* the end page for test respondents, the supplier's page for everyone else */
     const back = async (outcome: Outcome) => (e.test ? `${baseUrl(req)}/end?status=${outcome}&test=1` : await supplierRedirect(sup.id, outcome, rid, baseUrl(req)));

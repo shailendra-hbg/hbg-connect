@@ -43,8 +43,8 @@ function page(base: string) {
       "test_click_quota": "0",
       "survey_start_date": "2026-10-07",
       "survey_end_date": "2026-11-21",
-      "entry_live_url": "${base}/entry?sup=SUP-000002&sv=SUR-000004&rid=[identifier]",
-      "entry_test_url": "${base}/entry?sup=SUP-000002&sv=SUR-000004&mode=test&rid=[identifier]",
+      "entry_live_url": "${base}/entry?sup=SUP-000002&sv=SUR-000004&country=JP&rid=[identifier]",
+      "entry_test_url": "${base}/entry?sup=SUP-000002&sv=SUR-000004&country=JP&mode=test&rid=[identifier]",
       "device_type": "Desktop,Mobile,Tablet",
       "survey_status": "Live",
       "qualifications": [

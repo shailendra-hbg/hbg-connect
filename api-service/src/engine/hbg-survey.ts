@@ -65,4 +65,4 @@ export async function checkHbgSurvey(e: Entry, ref: string): Promise<HbgCheck> {
 }
 
 /* surveys store markets as codes; "UK" is the admin's spelling of GB */
-const country = (s: HbgSurvey) => (s.country === "UK" ? "GB" : s.country === "Global" ? "" : s.country);
+export const country = (s: { country: string }) => (s.country === "UK" ? "GB" : s.country === "Global" ? "" : s.country);
