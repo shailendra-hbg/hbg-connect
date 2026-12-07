@@ -16,16 +16,18 @@ const json = <T,>(v: unknown): T | null => { if (v == null) return null; try { r
 type Quota = { id: number; quotaName?: string; title?: string; quotaN: number; cmp: number; RemainingN: number; quotaStatus: string };
 type Question = { QuestionKey: string; QuestionText: string; Options: { OptionText?: string; ageStart?: number; ageEnd?: number }[] };
 
-export async function loadPartnerInventory() {
+/** partner: one integration id, or all demand partners */
+export async function loadPartnerInventory(partner?: number) {
+  const only = (col: string) => (partner ? sql`WHERE ${sql.raw(col)} = ${partner}` : sql``);
   const [ready] = await run(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('partner_surveys', 'partner_sync_runs', 'partner_postbacks')`);
   if (Number(ready.c) < 3) return null;
 
   const [[hasTests]] = (await db.execute(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'partner_test_tickets'`)) as unknown as [Row[]];
   const [surveys, runs, postbacks, ints, sups, tests] = await Promise.all([
-    run(sql`SELECT p.*, i.name AS integration, i.code AS int_code FROM partner_surveys p JOIN integrations i ON i.id = p.integration_id
+    run(sql`SELECT p.*, i.name AS integration, i.code AS int_code FROM partner_surveys p JOIN integrations i ON i.id = p.integration_id ${only("p.integration_id")}
       ORDER BY p.status = 'live' DESC, p.last_synced_at DESC, p.cpi DESC LIMIT 1000`),
-    run(sql`SELECT r.*, i.name AS integration FROM partner_sync_runs r JOIN integrations i ON i.id = r.integration_id ORDER BY r.id DESC LIMIT 100`),
-    run(sql`SELECT b.*, i.name AS integration FROM partner_postbacks b JOIN integrations i ON i.id = b.integration_id ORDER BY b.id DESC LIMIT 200`),
+    run(sql`SELECT r.*, i.name AS integration FROM partner_sync_runs r JOIN integrations i ON i.id = r.integration_id ${only("r.integration_id")} ORDER BY r.id DESC LIMIT 100`),
+    run(sql`SELECT b.*, i.name AS integration FROM partner_postbacks b JOIN integrations i ON i.id = b.integration_id ${only("b.integration_id")} ORDER BY b.id DESC LIMIT 200`),
     run(sql`SELECT DISTINCT i.id, i.code, i.name, i.environment, i.health FROM integrations i JOIN partner_sync_runs r ON r.integration_id = i.id ORDER BY i.name`),
     run(sql`SELECT id, code, name FROM suppliers WHERE status = 'active' AND traffic_status = 'enabled' ORDER BY name`),
     Number(hasTests.c) ? run(sql`SELECT k.*, s.name AS supplier, u.name AS by_name, d.final_status, d.outcome FROM partner_test_tickets k JOIN suppliers s ON s.id = k.supplier_id
