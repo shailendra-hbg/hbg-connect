@@ -21,7 +21,7 @@ function ipInCidr(ip: string, cidr: string) {
   return (n(ip) & mask) === (n(range) & mask);
 }
 
-export async function runSecurity(e: Entry): Promise<Check[]> {
+export async function runSecurity(e: Entry, direct = false): Promise<Check[]> {
   const checks: Check[] = [];
 
   /* blocklist: ip, ip range, respondent id and pid; global or for this supplier; allow-list entries win */
@@ -42,9 +42,9 @@ export async function runSecurity(e: Entry): Promise<Check[]> {
     ? { name: "Velocity", ok: false, text: `${c} entries in the last hour (limit ${MAX_ENTRIES_PER_HOUR}).`, reason: "Velocity" }
     : { name: "Velocity", ok: true, text: `${c} entries in the last hour.` });
 
-  /* basic data: the partner surveys are targeted by market, so a country is required */
-  checks.push(/^[A-Z]{2}$/.test(e.country)
-    ? { name: "Profile", ok: true, text: `Country ${e.country}${e.age != null ? `, age ${e.age}` : ""}${e.gender ? `, ${e.gender}` : ""}, ${e.device}.` }
+  /* basic data: routing picks partner surveys by market, so it needs a country; a direct survey link already names its market */
+  checks.push(/^[A-Z]{2}$/.test(e.country) || (direct && !e.country)
+    ? { name: "Profile", ok: true, text: `Country ${e.country || "not sent"}${e.age != null ? `, age ${e.age}` : ""}${e.gender ? `, ${e.gender}` : ""}, ${e.device}.` }
     : { name: "Profile", ok: false, text: "No valid 2-letter country was sent.", reason: "Missing country" });
 
   return checks;

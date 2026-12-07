@@ -4,6 +4,7 @@
    the key (token header) is required, it must be a supplier key, and each supplier sees only its own allocations,
    with its own CPI and quota. */
 
+import { country } from "../engine/hbg-survey.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
 import { q } from "../db/pool.js";
@@ -78,6 +79,8 @@ export async function supplyRoutes(app: FastifyInstance) {
       q<{ survey_id: number; name: string; criteria: string; target: number; achieved: number; status: string }>("SELECT survey_id, name, criteria, target, achieved, status FROM survey_quotas WHERE survey_id IN (?)", [ids]),
     ]);
     const entry = `${base(req)}/entry?sup=${encodeURIComponent(sup.code)}`;
+    /* the survey's market goes into its links, so reports show a country even when the supplier adds none */
+    const market = (r: { country?: unknown }) => { const c = country({ country: String(r.country ?? "") }); return c ? `&country=${encodeURIComponent(c)}` : ""; };
     const day = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : null);
 
     const data = rows.map((r) => {
@@ -107,8 +110,8 @@ export async function supplyRoutes(app: FastifyInstance) {
         quota: String(quota), remaining_quota: String(Math.max(0, quota - Number(r.sup_completes))),
         live_click_quota: String(r.traffic_cap ?? 0), test_click_quota: "0",
         survey_start_date: day(r.start_date), survey_end_date: day(r.end_date),
-        entry_live_url: `${entry}&sv=${encodeURIComponent(String(r.code))}&rid=[identifier]`,
-        entry_test_url: `${entry}&sv=${encodeURIComponent(String(r.code))}&mode=test&rid=[identifier]`,
+        entry_live_url: `${entry}&sv=${encodeURIComponent(String(r.code))}${market(r)}&rid=[identifier]`,
+        entry_test_url: `${entry}&sv=${encodeURIComponent(String(r.code))}${market(r)}&mode=test&rid=[identifier]`,
         device_type: /all/i.test(String(r.device)) ? "Desktop,Mobile,Tablet" : String(r.device).replace(/ only/i, "").replace(/\s*&\s*/g, ","),
         survey_status: String(r.status)[0].toUpperCase() + String(r.status).slice(1),
         survey_description: description, qualifications,
