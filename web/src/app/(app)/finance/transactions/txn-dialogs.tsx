@@ -9,24 +9,28 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/form";
 import { Badge } from "@/components/ui/badge";
 import { RowMenu } from "@/components/row-menu";
-import { addAdjustment } from "./actions";
+import { addAdjustment, reviewTransaction } from "./actions";
 
 export type TxnView = {
   id: number; code: string; at: string; month: string; surveyId: number; survey: string; surveyName: string; supplier: string; client: string; respondent: string; cpi: number; scpi: number;
   review: string; fault: string | null; reason: string | null; revenue: number; cost: number; adjRev: number; adjCost: number; recon: string; reconCode: string | null;
   invoice: string; invoiceNo: string | null; pay: string; payCode: string | null; paidOn: string | null; adjustments: { side: string; amount: number; reason: string; at: string; by: string }[];
 };
-const Ctx = createContext<{ view: (t: TxnView) => void; adjust: (t: TxnView) => void; canAdjust: boolean }>({ view: () => {}, adjust: () => {}, canAdjust: false });
+type Decision = "Approved" | "Rejected";
+const Ctx = createContext<{ view: (t: TxnView) => void; adjust: (t: TxnView) => void; review: (t: TxnView, d: Decision) => void; canAdjust: boolean }>({ view: () => {}, adjust: () => {}, review: () => {}, canAdjust: false });
 const money = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(v).toFixed(2)}`;
 const when = (d: string) => new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function TxnProvider({ canAdjust, children }: { canAdjust: boolean; children: React.ReactNode }) {
   const [view, setView] = useState<TxnView | null>(null);
   const [adj, setAdj] = useState<TxnView | null>(null);
+  const [rev, setRev] = useState<{ t: TxnView; d: Decision } | null>(null);
+  const review = (t: TxnView, d: Decision) => { setView(null); setRev({ t, d }); };
   return (
-    <Ctx.Provider value={{ view: setView, adjust: setAdj, canAdjust }}>
+    <Ctx.Provider value={{ view: setView, adjust: setAdj, review, canAdjust }}>
       {children}
-      {view && <DetailDialog t={view} canAdjust={canAdjust} onClose={() => setView(null)} onAdjust={() => { const t = view; setView(null); setAdj(t); }} />}
+      {view && <DetailDialog t={view} canAdjust={canAdjust} onClose={() => setView(null)} onAdjust={() => { const t = view; setView(null); setAdj(t); }} onReview={(d) => review(view, d)} />}
+      {rev && <ReviewDialog t={rev.t} decision={rev.d} onClose={() => setRev(null)} />}
       {adj && <AdjustDialog t={adj} onClose={() => setAdj(null)} />}
     </Ctx.Provider>
   );
@@ -36,11 +40,13 @@ export function TxnOpen({ t, children }: { t: TxnView; children: React.ReactNode
   return <button type="button" onClick={() => view(t)} className="text-left font-mono text-[11px] font-semibold text-primary hover:text-gold">{children}</button>;
 }
 export function TxnMenu({ t }: { t: TxnView }) {
-  const { view, adjust, canAdjust } = useContext(Ctx);
-  return <RowMenu items={[]} actions={[{ label: "View Transaction", icon: "fas fa-eye", onClick: () => view(t) }, ...(canAdjust ? [{ label: "Add Adjustment", icon: "fas fa-sliders-h", onClick: () => adjust(t) }] : [])]} />;
+  const { view, adjust, review, canAdjust } = useContext(Ctx);
+  const pendingReview = canAdjust && t.review === "Pending";
+  return <RowMenu items={[]} actions={[{ label: "View Transaction", icon: "fas fa-eye", onClick: () => view(t) },
+    ...(pendingReview ? [{ label: "Approve", icon: "fas fa-check", onClick: () => review(t, "Approved") }, { label: "Reject", icon: "fas fa-times", onClick: () => review(t, "Rejected") }] : []), ...(canAdjust ? [{ label: "Add Adjustment", icon: "fas fa-sliders-h", onClick: () => adjust(t) }] : [])]} />;
 }
 
-function DetailDialog({ t, canAdjust, onClose, onAdjust }: { t: TxnView; canAdjust: boolean; onClose: () => void; onAdjust: () => void }) {
+function DetailDialog({ t, canAdjust, onClose, onAdjust, onReview }: { t: TxnView; canAdjust: boolean; onClose: () => void; onAdjust: () => void; onReview: (d: Decision) => void }) {
   const steps: [string, string, boolean][] = [
     ["Completed", when(t.at), true],
     ["Client review", t.review === "Pending" ? "Waiting for the client" : `${t.review}${t.reason ? `: ${t.reason}` : ""}`, t.review !== "Pending"],
@@ -51,7 +57,8 @@ function DetailDialog({ t, canAdjust, onClose, onAdjust }: { t: TxnView; canAdju
   return (
     <Modal open onClose={onClose} size="lg" icon={<Icon name="fas fa-receipt" />} title={<span>Transaction <span className="font-mono">{t.code}</span> • {t.survey}</span>}
       footer={<>{t.reconCode && <Link href={`/finance/reconciliation?record=${t.reconCode}`} className="mr-auto inline-flex items-center text-xs font-semibold text-primary hover:text-gold"><Icon name="fas fa-balance-scale" className="mr-1" />Open Reconciliation</Link>}
-        <Button type="button" variant="light" onClick={onClose}>Close</Button>{canAdjust && <Button type="button" onClick={onAdjust}>Add Adjustment</Button>}</>}>
+        <Button type="button" variant="light" onClick={onClose}>Close</Button>{canAdjust && <Button type="button" variant={t.review === "Pending" ? "light" : undefined} onClick={onAdjust}>Add Adjustment</Button>}
+        {canAdjust && t.review === "Pending" && <><Button type="button" variant="light" onClick={() => onReview("Rejected")}>Reject</Button><Button type="button" onClick={() => onReview("Approved")}>Approve</Button></>}</>}>
       <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">{([["Survey", `${t.survey} • ${t.surveyName}`], ["Client", t.client], ["Supplier", t.supplier], ["Respondent", t.respondent]] as [string, string][])
         .map(([k, v]) => <div key={k} className="grid grid-cols-[90px_1fr]"><dt className="text-[#8d95a7]">{k}</dt><dd className="font-semibold text-primary">{v}</dd></div>)}</dl>
       <div className="mt-4 text-xs font-semibold text-primary">Money</div>
@@ -93,6 +100,27 @@ function AdjustDialog({ t, onClose }: { t: TxnView; onClose: () => void }) {
       </div>
       <div className="mt-3"><Label htmlFor="aReason">Reason *</Label><Textarea id="aReason" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} className={tried && !reason.trim() ? "border-[#dc3545]" : ""} />
         {tried && !reason.trim() && <p className="mt-1 text-[11px] text-[#dc3545]">Add a reason.</p>}</div>
+    </Modal>
+  );
+}
+
+function ReviewDialog({ t, decision, onClose }: { t: TxnView; decision: Decision; onClose: () => void }) {
+  const reject = decision === "Rejected";
+  const [fault, setFault] = useState<"supplier" | "other">("supplier"), [reason, setReason] = useState(""), [tried, setTried] = useState(false);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const go = () => { setTried(true); if (reject && !reason.trim()) return; start(async () => { const r = await reviewTransaction(t.id, decision, reject ? fault : null, reason); if (r.error) toast.error(r.error); else { toast.success(r.message); onClose(); router.refresh(); } }); };
+  return (
+    <Modal open onClose={onClose} title={reject ? "Reject Complete" : "Approve Complete"} footer={<><Button type="button" variant="light" onClick={onClose}>Cancel</Button><Button type="button" disabled={pending} onClick={go}>{reject ? "Reject" : "Approve"}</Button></>}>
+      <div className="text-[11px] text-[#8d95a7]">{t.code} • {t.survey} • {t.supplier}</div>
+      <p className="mt-2 text-xs text-[#4b5468]">{reject
+        ? "The client will not be billed for this complete. If it is the supplier's fault, the supplier is not paid either. This cannot be undone."
+        : `The client accepted this complete: ${money(t.cpi)} becomes billable revenue. This cannot be undone.`}</p>
+      {reject && <>
+        <div className="mt-3"><Label htmlFor="rFault">Fault</Label><Select id="rFault" value={fault} onChange={(e) => setFault(e.target.value as "supplier" | "other")}><option value="supplier">Supplier quality (supplier is not paid)</option><option value="other">Other (supplier is still paid)</option></Select></div>
+        <div className="mt-3"><Label htmlFor="rReason">Reason *</Label><Input id="rReason" maxLength={60} value={reason} onChange={(e) => setReason(e.target.value)} className={tried && !reason.trim() ? "border-[#dc3545]" : ""} />
+          {tried && !reason.trim() && <p className="mt-1 text-[11px] text-[#dc3545]">Add a reason.</p>}</div>
+      </>}
     </Modal>
   );
 }
