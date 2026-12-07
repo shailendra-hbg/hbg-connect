@@ -1,6 +1,6 @@
 "use client";
 
-/* Partner Inventory: Sync Now, the survey detail (targeting and quotas) and Live Test Entry */
+/* Partner Inventory: Sync Now, the survey detail (suppliers, targeting and quotas) and Live Test Entry */
 
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -40,6 +40,13 @@ export function SurveyDetailButton({ s }: { s: Survey }) {
     <button type="button" className="text-[11px] font-semibold text-primary hover:text-gold" onClick={() => setOpen(true)}>View</button>
     {open && <Modal open onClose={() => setOpen(false)} title={`${s.name} (${s.externalId})`} icon={<Icon name="fas fa-poll" />} size="lg">
       <div className="space-y-4 text-xs">
+        <div>
+          <div className="mb-1 font-semibold text-[#3a4256]">Suppliers</div>
+          <table className="w-full"><thead><tr className="bg-[#f7f9fc]">{["Supplier", "Respondents", "Complete", "Terminate", "Quota Full", "Other"].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>
+            <tbody>{s.suppliers.map((u) => <tr key={u.code}><td className={td}><div className="font-semibold">{u.name}</div><div className="text-[11px] text-[#8d95a7]">{u.code}</div></td>
+              <td className={td}>{u.sent}</td><td className={td}>{u.complete}</td><td className={td}>{u.terminate}</td><td className={td}>{u.quotaFull}</td><td className={td}>{u.other}</td></tr>)}
+              {!s.suppliers.length && <tr><td colSpan={6} className="py-4 text-center text-muted">No supplier has sent respondents to this study yet.</td></tr>}</tbody></table>
+        </div>
         <div>
           <div className="mb-1 font-semibold text-[#3a4256]">Targeting</div>
           <table className="w-full"><thead><tr className="bg-[#f7f9fc]"><th className={th}>Question</th><th className={th}>Allowed answers</th></tr></thead>
