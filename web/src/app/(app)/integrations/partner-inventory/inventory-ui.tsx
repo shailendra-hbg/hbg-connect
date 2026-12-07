@@ -12,17 +12,21 @@ import { Input, Label, Select } from "@/components/ui/form";
 import type { PartnerInventory } from "@/lib/partner-inventory";
 import { createTestEntry, queuePartnerSync } from "./actions";
 
-export function SyncNowButton({ integrationId, name, busy }: { integrationId: number; name: string; busy: boolean }) {
+/* one button: syncs the partners the filter shows */
+export function SyncNowButton({ partners, busy }: { partners: { id: number; name: string }[]; busy: boolean }) {
   const [pending, start] = useTransition();
   const router = useRouter();
+  const names = partners.map((p) => p.name).join(", ");
   return (
-    <Button type="button" size="sm" disabled={pending || busy} title={busy ? "A sync is already queued or running" : undefined}
+    <Button type="button" size="sm" disabled={pending || busy || !partners.length} title={busy ? "A sync is already queued or running" : `Sync ${names}`}
       onClick={() => start(async () => {
-        const r = await queuePartnerSync(integrationId);
-        if (r?.error) toast.error(r.error);
-        else { toast.success(`Sync queued for ${name}. The API service runs it within about 30 seconds.`); router.refresh(); }
+        const results = await Promise.all(partners.map((p) => queuePartnerSync(p.id)));
+        const error = results.find((r) => r?.error)?.error;
+        if (error) toast.error(error);
+        else toast.success(`Sync queued for ${names}. The API service runs it within about 30 seconds.`);
+        router.refresh();
       })}>
-      <Icon name={pending ? "fas fa-spinner fa-spin" : "fas fa-sync-alt"} className="mr-1" />{busy ? "Sync Queued" : "Sync"} {name.replace(" Supplier API", "")}
+      <Icon name={pending ? "fas fa-spinner fa-spin" : "fas fa-sync-alt"} className="mr-1" />{busy ? "Sync Queued" : "Sync Now"}
     </Button>
   );
 }

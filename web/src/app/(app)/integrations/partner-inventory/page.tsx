@@ -8,6 +8,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
 import { PagedTable } from "@/components/client-pagination";
+import { FilterBar } from "@/components/filter-bar";
 import Link from "next/link";
 import { SurveyDetailButton, SyncNowButton, TestEntryButton } from "./inventory-ui";
 
@@ -28,9 +29,10 @@ const OUTCOME: Record<string, string> = { success: "active", partial: "warning",
 const POSTBACK: Record<string, string> = { complete: "active", terminate: "closed", quota_full: "paused", security: "failed", drop: "draft" };
 
 /* Live survey inventory pulled from demand partners by the API service, its sync runs and the partners' status postbacks */
-export default async function PartnerInventory() {
+export default async function PartnerInventory({ searchParams }: { searchParams: Promise<{ partner?: string }> }) {
   const user = await requirePermission("integrations");
-  const d = await loadPartnerInventory();
+  const partner = Number((await searchParams).partner) || undefined;
+  const d = await loadPartnerInventory(partner);
   const canSync = canDo(user.permissions, "API.Integration.Edit");
   const crumbs = [{ label: "API Integrations", href: "/integrations" }, { label: "Partner Inventory" }];
   const description = "Surveys our demand partners have allocated to us, pulled by the API service with their targeting and quotas.";
@@ -52,7 +54,7 @@ export default async function PartnerInventory() {
       <PageHeader title="Partner Inventory" crumbs={crumbs} description={description}
         actions={canSync && <div className="flex flex-wrap gap-1.5">
           <TestEntryButton suppliers={d.suppliers} countries={d.countries} surveys={d.list.filter((x) => x.status === "live").map((x) => ({ id: x.id, name: `${x.name} (#${x.externalId})`, country: x.countryCode }))} />
-          {d.integrations.map((i) => <SyncNowButton key={i.id} integrationId={i.id} name={i.name} busy={d.syncRuns.some((r) => r.integrationId === i.id && (r.outcome === "queued" || r.outcome === "running"))} />)}
+          <SyncNowButton partners={d.integrations.filter((i) => !partner || i.id === partner)} busy={d.queued} />
         </div>} />
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -65,8 +67,9 @@ export default async function PartnerInventory() {
 
       <Card className="mb-4">
         <CardHeader title="Survey Inventory" description="Live surveys first. A survey is closed when the partner stops allocating it to us." icon={<Icon name="fas fa-list" />} />
+        <FilterBar search={false} filters={[{ name: "partner", label: "Partner", placeholder: "All Partners", options: d.integrations.map((i) => ({ value: String(i.id), label: i.name })) }]} />
         <div className="overflow-x-auto">
-          <PagedTable colSpan={9} entity="surveys" pageSize={10} empty="No partner surveys yet. Run a sync."
+          <PagedTable key={partner ?? "all"} colSpan={9} entity="surveys" pageSize={10} empty="No partner surveys yet. Run a sync."
             head={<thead><tr className="bg-[#f7f9fc]">{["Survey", "Market", "CPI", "LOI / IR", "Progress", "Quotas", "Last Synced", "Status", ""].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
             rows={d.list.map((s) => {
               const done = s.target != null && s.remaining != null ? s.target - s.remaining : null, pct = done != null && s.target ? Math.round((done / s.target) * 100) : null;
