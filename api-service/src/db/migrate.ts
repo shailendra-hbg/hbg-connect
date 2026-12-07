@@ -4,6 +4,7 @@
 import { exec, pool, q } from "./pool.js";
 
 export const INNOVATEMR_CODE = "INT-IMR-001";
+export const OPNION_CODE = "INT-OPN-001";
 
 export async function migrate() {
   /* the partner's live survey inventory, one row per partner survey */
@@ -68,37 +69,40 @@ export async function migrate() {
   if (!(await q("SHOW COLUMNS FROM partner_surveys LIKE 'country_code'")).length)
     await exec("ALTER TABLE partner_surveys ADD COLUMN country_code VARCHAR(2) NULL AFTER country");
 
-  const [found] = await q<{ id: number }>("SELECT id FROM integrations WHERE code = ?", [INNOVATEMR_CODE]);
-  if (!found) {
-    await exec(
-      `INSERT INTO integrations (code, name, type, environment, api_version, auth_type, base_url, sandbox_base_url, status, health, lifecycle_stage,
-        requests_per_minute, requests_per_hour, timeout_sec, description, documentation_url, created_at, updated_at)
-       VALUES (?, 'InnovateMR Supplier API', 'demand', 'sandbox', 'v1', 'API Key', NULL, NULL, 'testing', 'not monitored', 'sandbox',
-        60, 3000, 30, 'Pulls InnovateMR survey inventory (surveys, targeting, quotas) and receives their status postbacks.',
-        'https://developer.innovatemr.com/supplier-api-4846619f0', UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
-      [INNOVATEMR_CODE],
-    );
-  }
-  await ensurePartnerClient();
+  for (const p of PARTNER_ROWS) await ensurePartner(p);
 }
 
-/* InnovateMR is the buyer of the work routed to its surveys, so it is a client like Toluna or PureSpectrum:
-   its completes then show under that client in Transactions, Client Billing and the client filters. */
-export async function ensurePartnerClient() {
-  const [it] = await q<{ id: number; client_id: number | null }>("SELECT id, client_id FROM integrations WHERE code = ?", [INNOVATEMR_CODE]);
-  if (!it || it.client_id) return;
-  let [c] = await q<{ id: number; code: string }>("SELECT id, code FROM clients WHERE name = 'InnovateMR'");
+const PARTNER_ROWS = [
+  { code: INNOVATEMR_CODE, integration: "InnovateMR Supplier API", client: "InnovateMR", legal: "InnovateMR LLC", website: "https://www.innovatemr.com",
+    docs: "https://developer.innovatemr.com/supplier-api-4846619f0", about: "Pulls InnovateMR survey inventory (surveys, targeting, quotas) and receives their status postbacks." },
+  { code: OPNION_CODE, integration: "Opnion Supplier API", client: "Opnion", legal: "Opnion", website: "https://opnion.io",
+    docs: "https://developer.opnion.io/", about: "Pulls Opnion survey inventory (surveys, qualifications, quotas); outcomes come back on signed redirects." },
+];
+
+/* A demand partner is the buyer of the work routed to its surveys, so it gets an integration and a client like Toluna
+   or PureSpectrum: its completes then show under that client in Transactions, Client Billing and the client filters. */
+async function ensurePartner(p: (typeof PARTNER_ROWS)[number]) {
+  let [it] = await q<{ id: number; client_id: number | null }>("SELECT id, client_id FROM integrations WHERE code = ?", [p.code]);
+  if (!it) {
+    const r = await exec(
+      `INSERT INTO integrations (code, name, type, environment, api_version, auth_type, status, health, lifecycle_stage,
+        requests_per_minute, requests_per_hour, timeout_sec, description, documentation_url, created_at, updated_at)
+       VALUES (?, ?, 'demand', 'sandbox', 'v1', 'API Key', 'testing', 'not monitored', 'sandbox', 60, 3000, 30, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+      [p.code, p.integration, p.about, p.docs]);
+    it = { id: r.insertId, client_id: null };
+  }
+  if (it.client_id) return;
+  let [c] = await q<{ id: number }>("SELECT id FROM clients WHERE name = ?", [p.client]);
   if (!c) {
     const [{ n }] = await q<{ n: number }>("SELECT COALESCE(MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED)), 0) + 1 AS n FROM clients WHERE code LIKE 'CL-%'");
-    const code = `CL-${String(n).padStart(6, "0")}`;
     const r = await exec(`INSERT INTO clients (code, name, type, status, country, region, api_enabled, integration_type, api_health, industry, website, environment, currency, payment_terms, notes, created_at, updated_at)
-      VALUES (?, 'InnovateMR', 'Sample Marketplace', 'active', 'United States', 'North America', 1, 'REST API', 'healthy', 'Market Research', 'https://www.innovatemr.com', 'sandbox', 'USD', 'Net 30',
-        'Demand partner: surveys come from the InnovateMR Supplier API (INT-IMR-001).', UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [code]);
-    c = { id: r.insertId, code };
+      VALUES (?, ?, 'Sample Marketplace', 'active', 'United States', 'North America', 1, 'REST API', 'healthy', 'Market Research', ?, 'sandbox', 'USD', 'Net 30', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+      [`CL-${String(n).padStart(6, "0")}`, p.client, p.website, `Demand partner: surveys come from the ${p.integration} (${p.code}).`]);
+    c = { id: r.insertId };
     const [{ m }] = await q<{ m: number }>("SELECT COALESCE(MAX(CAST(SUBSTRING(code, 5) AS UNSIGNED)), 0) + 1 AS m FROM organizations WHERE code LIKE 'ORG-%'");
     await exec(`INSERT INTO organizations (code, name, legal_name, type, country, status, created_at, client_id, client_type, currency, payment_terms, entity_id, website, api_connected, updated_at)
-      VALUES (?, 'InnovateMR', 'InnovateMR LLC', 'Client', 'United States', 'Active', UTC_TIMESTAMP(), ?, 'Sample marketplace', 'USD', 'Net 30', 1, 'https://www.innovatemr.com', 1, UTC_TIMESTAMP())`,
-      [`ORG-${String(m).padStart(4, "0")}`, c.id]);
+      VALUES (?, ?, ?, 'Client', 'United States', 'Active', UTC_TIMESTAMP(), ?, 'Sample marketplace', 'USD', 'Net 30', 1, ?, 1, UTC_TIMESTAMP())`,
+      [`ORG-${String(m).padStart(4, "0")}`, p.client, p.legal, c.id, p.website]);
   }
   await exec("UPDATE integrations SET client_id = ? WHERE id = ?", [c.id, it.id]);
 }

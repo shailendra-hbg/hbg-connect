@@ -22,7 +22,7 @@ export function SyncNowButton({ integrationId, name, busy }: { integrationId: nu
         if (r?.error) toast.error(r.error);
         else { toast.success(`Sync queued for ${name}. The API service runs it within about 30 seconds.`); router.refresh(); }
       })}>
-      <Icon name={pending ? "fas fa-spinner fa-spin" : "fas fa-sync-alt"} className="mr-1" />{busy ? "Sync Queued" : "Sync Now"}
+      <Icon name={pending ? "fas fa-spinner fa-spin" : "fas fa-sync-alt"} className="mr-1" />{busy ? "Sync Queued" : "Sync"} {name.replace(" Supplier API", "")}
     </Button>
   );
 }

@@ -8,8 +8,11 @@ type Option = { OptionId: number; OptionText?: string; ageStart?: number; ageEnd
 type Question = { QuestionKey: string; Options: Option[] };
 type Quota = { quotaName?: string; RemainingN: number; quotaStatus: string; targeting?: Record<string, Option[]> };
 
-export type Candidate = { id: number; integrationId: number; clientId: number | null; externalId: string; name: string; cpi: number; ir: number; loi: number | null; entryLink: string; testEntryLink: string | null; score: number };
+export type Candidate = { id: number; integrationId: number; integrationCode: string; clientId: number | null; externalId: string; name: string; cpi: number; ir: number; loi: number | null; entryLink: string; testEntryLink: string | null; score: number };
 export type RoutingResult = { pick: Candidate | null; considered: number; steps: { stage: string; text: string; res: "ok" | "fail" }[]; attempts: { id: number; name: string; score: number; ok: boolean; text: string }[] };
+
+type Raw = { testEntryLink?: string; excluded_surveys?: (number | string)[]; excluded_status?: string[] };
+const EXCLUDED_STATUS: Record<string, string> = { "Client Completes": "complete", "Client Fails": "terminate", "Client OverQuota": "quota_full", "Client Quality Termination": "security" };
 
 const parse = <T,>(v: unknown): T | null => { try { return v == null ? null : (JSON.parse(String(v)) as T); } catch { return null; } };
 const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
@@ -35,20 +38,26 @@ function misfit(e: Entry, device: string, targeting: Question[], quotas: Quota[]
 export async function route(e: Entry, onlySurveyId?: number): Promise<RoutingResult> {
   const steps: RoutingResult["steps"] = [], attempts: RoutingResult["attempts"] = [];
   const rows = await q<Record<string, unknown>>(
-    `SELECT p.id, p.integration_id, i.client_id, p.external_id, p.name, p.device, p.cpi, p.ir, p.loi, p.entry_link, p.targeting, p.quotas, p.raw
+    `SELECT p.id, p.integration_id, i.code AS integration_code, i.client_id, p.external_id, p.name, p.device, p.cpi, p.ir, p.loi, p.entry_link, p.targeting, p.quotas, p.raw
        FROM partner_surveys p JOIN integrations i ON i.id = p.integration_id
       WHERE p.status = 'live' AND p.remaining_n > 0 AND p.country_code = ? ${onlySurveyId ? "AND p.id = ?" : ""}`,
     onlySurveyId ? [e.country, onlySurveyId] : [e.country]);
   steps.push({ stage: "Eligibility", text: `${rows.length} live partner survey${rows.length === 1 ? "" : "s"} with completes left in ${e.country}${onlySurveyId ? " (survey requested by the supplier)" : ""}.`, res: rows.length ? "ok" : "fail" });
 
   /* respondents never get the same partner survey twice */
-  const taken = new Set((await q<{ partner_survey_id: number }>("SELECT DISTINCT partner_survey_id FROM partner_sessions WHERE pid = ?", [e.pid])).map((r) => Number(r.partner_survey_id)));
+  const history = await q<{ partner_survey_id: number; status: string; integration_id: number; external_id: string }>(
+    "SELECT s.partner_survey_id, s.status, p.integration_id, p.external_id FROM partner_sessions s JOIN partner_surveys p ON p.id = s.partner_survey_id WHERE s.pid = ?", [e.pid]);
+  const taken = new Set(history.map((r) => Number(r.partner_survey_id)));
+  /* linked surveys (Opnion excluded_surveys): an earlier attempt that ended in a listed status bars this one */
+  const linked = (integration: number, raw: Raw | null) => history.some((h) => h.integration_id === integration && raw?.excluded_surveys?.map(String).includes(h.external_id)
+    && (raw.excluded_status ?? []).some((st) => EXCLUDED_STATUS[st] === h.status));
 
   const fits: Candidate[] = [];
   for (const r of rows) {
-    const c: Candidate = { id: Number(r.id), integrationId: Number(r.integration_id), clientId: r.client_id == null ? null : Number(r.client_id), externalId: String(r.external_id), name: String(r.name), cpi: Number(r.cpi), ir: Number(r.ir),
-      loi: r.loi == null ? null : Number(r.loi), entryLink: String(r.entry_link), testEntryLink: parse<{ testEntryLink?: string }>(r.raw)?.testEntryLink ?? null, score: Math.round(Number(r.cpi) * Number(r.ir)) / 100 };
-    const why = taken.has(c.id) ? "already taken by this respondent" : misfit(e, String(r.device ?? "All"), parse<Question[]>(r.targeting) ?? [], parse<Quota[]>(r.quotas) ?? []);
+    const raw = parse<Raw>(r.raw);
+    const c: Candidate = { id: Number(r.id), integrationId: Number(r.integration_id), integrationCode: String(r.integration_code), clientId: r.client_id == null ? null : Number(r.client_id), externalId: String(r.external_id), name: String(r.name), cpi: Number(r.cpi), ir: Number(r.ir),
+      loi: r.loi == null ? null : Number(r.loi), entryLink: String(r.entry_link), testEntryLink: raw?.testEntryLink ?? null, score: Math.round(Number(r.cpi) * Number(r.ir)) / 100 };
+    const why = taken.has(c.id) ? "already taken by this respondent" : linked(c.integrationId, raw) ? "took a linked survey" : misfit(e, String(r.device ?? "All"), parse<Question[]>(r.targeting) ?? [], parse<Quota[]>(r.quotas) ?? []);
     attempts.push({ id: c.id, name: c.name, score: c.score, ok: !why, text: why ?? "fits" });
     if (!why) fits.push(c);
   }

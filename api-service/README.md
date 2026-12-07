@@ -65,6 +65,14 @@ The admin creates a one-time ticket that is valid for 30 minutes and gets an ent
 - Postback status codes map to HBG outcomes: 1 complete; 2 and 5 terminate; 3 and 7 quota_full; 4 and 8 security; 0 and 6 drop.
 - The worker runs inside the server every `SYNC_INTERVAL_MIN` minutes (0 turns it off). Every 30 seconds it also picks up runs queued from the admin app's **Partner Inventory → Sync Now** button (`partner_sync_runs.outcome = 'queued'`). A run left `running` by a crash is marked failed on the next start.
 
+## Opnion adapter (`src/adapters/opnion`)
+
+- `OPNION_MODE=mock` (default) needs no network. `sandbox` / `production` call `OPNION_BASE_URL` (default `https://supplier.opnion.io`, the only server their docs list) with `OPNION_TOKEN`.
+- A sync reads the country list, `getAvailableSurveys`, then `getSurvey/{id}` per survey. Re-contact surveys are skipped until `getRecontacts` is added. Soft quotas (`hardStop: false`) do not block. `excluded_surveys` / `excluded_status` are honoured.
+- Give Opnion one return URL per outcome, with the status fixed: `https://<host>/return/opnion?status=1` (complete), `2` (fail), `3` (over quota), `4` (quality), `5` (screener). They add our `trackId` and `&hash=` (`OPNION_HASH_ALGO`). Confirm this with them: their guide does not describe the redirect parameters, and mentions no postback.
+- `npm test` checks the four hash methods; `npm run sync:opnion` runs one sync.
+- Shared by all partners: `src/lib/partner-http.ts` (retry, logging), `src/adapters/sync.ts` (inventory upsert), `src/adapters/partners.ts` (modes and signing).
+
 ## Tables
 
 `partner_surveys`, `partner_sync_runs`, `partner_postbacks`. They are created by `src/db/migrate.ts`.

@@ -27,6 +27,13 @@ export const config = {
     token: process.env.INNOVATEMR_TOKEN ?? "",
     hashSecret: process.env.INNOVATEMR_HASH_SECRET ?? "",
   },
+  opnion: {
+    mode: mode(process.env.OPNION_MODE),
+    baseUrl: process.env.OPNION_BASE_URL ?? "",
+    token: process.env.OPNION_TOKEN ?? "",
+    hashSecret: process.env.OPNION_HASH_SECRET ?? "",
+    hashAlgo: (["md5", "sha1", "sha3-256"].includes(process.env.OPNION_HASH_ALGO ?? "") ? process.env.OPNION_HASH_ALGO : "sha256") as "sha256" | "md5" | "sha1" | "sha3-256",
+  },
 };
 
 /* In production (NODE_ENV=production) a missing setting stops the service at start with a clear message,
@@ -39,9 +46,12 @@ export function checkProductionConfig(log: { warn: (msg: string) => void }) {
   if (!/^https:\/\//.test(config.publicUrl)) problems.push("PUBLIC_URL must be the public https:// address of this service");
   if (config.innovatemr.mode !== "mock" && !config.innovatemr.token) problems.push(`INNOVATEMR_TOKEN is required when INNOVATEMR_MODE=${config.innovatemr.mode}`);
   if (config.innovatemr.mode !== "mock" && !config.innovatemr.hashSecret) problems.push("INNOVATEMR_HASH_SECRET is required so partner redirects and postbacks can be verified");
+  if (config.opnion.mode !== "mock" && !config.opnion.token) problems.push(`OPNION_TOKEN is required when OPNION_MODE=${config.opnion.mode}`);
+  if (config.opnion.mode !== "mock" && !config.opnion.hashSecret) problems.push("OPNION_HASH_SECRET is required so partner redirects can be verified");
   if (problems.length) throw new Error(`HBG Connect API cannot start in production:\n  - ${problems.join("\n  - ")}\nSet these in api-service/.env (see .env.example).`);
   const mocks = [
     config.innovatemr.mode === "mock" && "INNOVATEMR_MODE=mock (fake partner inventory)",
+    config.opnion.mode === "mock" && "OPNION_MODE=mock (fake partner inventory)",
     config.mockClientSurveys && "MOCK_CLIENT_SURVEYS is on (respondents see a stand-in, not the client survey)",
     config.supplierPostbackMode === "mock" && "SUPPLIER_POSTBACK_MODE=mock (supplier postbacks are recorded, not sent)",
   ].filter(Boolean);
