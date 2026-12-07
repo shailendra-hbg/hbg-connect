@@ -19,11 +19,11 @@ type Question = { QuestionKey: string; QuestionText: string; Options: { OptionTe
 /** partner: one integration id, or all demand partners */
 export async function loadPartnerInventory(partner?: number) {
   const only = (col: string) => (partner ? sql`WHERE ${sql.raw(col)} = ${partner}` : sql``);
-  const [ready] = await run(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('partner_surveys', 'partner_sync_runs', 'partner_postbacks')`);
-  if (Number(ready.c) < 3) return null;
+  const [ready] = await run(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('partner_surveys', 'partner_sync_runs', 'partner_postbacks', 'partner_sessions')`);
+  if (Number(ready.c) < 4) return null;
 
   const [[hasTests]] = (await db.execute(sql`SELECT COUNT(*) AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'partner_test_tickets'`)) as unknown as [Row[]];
-  const [surveys, runs, postbacks, ints, sups, tests] = await Promise.all([
+  const [surveys, runs, postbacks, ints, sups, tests, traffic] = await Promise.all([
     run(sql`SELECT p.*, i.name AS integration, i.code AS int_code FROM partner_surveys p JOIN integrations i ON i.id = p.integration_id ${only("p.integration_id")}
       ORDER BY p.status = 'live' DESC, p.last_synced_at DESC, p.cpi DESC LIMIT 1000`),
     run(sql`SELECT r.*, i.name AS integration FROM partner_sync_runs r JOIN integrations i ON i.id = r.integration_id ${only("r.integration_id")} ORDER BY r.id DESC LIMIT 100`),
@@ -32,6 +32,9 @@ export async function loadPartnerInventory(partner?: number) {
     run(sql`SELECT id, code, name FROM suppliers WHERE status = 'active' AND traffic_status = 'enabled' ORDER BY name`),
     Number(hasTests.c) ? run(sql`SELECT k.*, s.name AS supplier, u.name AS by_name, d.final_status, d.outcome FROM partner_test_tickets k JOIN suppliers s ON s.id = k.supplier_id
       LEFT JOIN users u ON u.id = k.created_by LEFT JOIN routing_decisions d ON d.session_ref = k.session_ref ORDER BY k.id DESC LIMIT 20`) : Promise.resolve([] as Row[]),
+    /* who sent respondents to each study; admin test entries are left out */
+    run(sql`SELECT x.partner_survey_id AS survey, u.name, u.code, COUNT(*) AS sent, SUM(x.status = 'complete') AS complete, SUM(x.status = 'terminate') AS terminate_n, SUM(x.status = 'quota_full') AS quota_full
+      FROM partner_sessions x JOIN suppliers u ON u.id = x.supplier_id WHERE x.is_test = 0 AND x.partner_survey_id IS NOT NULL GROUP BY x.partner_survey_id, u.id, u.name, u.code ORDER BY sent DESC`),
   ]);
 
   const list = surveys.map((r) => {
@@ -43,6 +46,10 @@ export async function loadPartnerInventory(partner?: number) {
       quotas: quotas.map((q) => ({ name: q.quotaName ?? q.title ?? `Quota ${q.id}`, target: q.quotaN, completes: q.cmp, remaining: q.RemainingN, open: String(q.quotaStatus).toLowerCase() === "open" })),
       targeting: targeting.map((q) => ({ key: q.QuestionKey, text: q.QuestionText,
         answers: q.Options.map((o) => o.OptionText ?? (o.ageStart != null ? `${o.ageStart}–${o.ageEnd}` : "")).filter(Boolean).join(", ") })),
+      suppliers: traffic.filter((t) => Number(t.survey) === Number(r.id)).map((t) => {
+        const sent = Number(t.sent), complete = Number(t.complete), terminate = Number(t.terminate_n), quotaFull = Number(t.quota_full);
+        return { code: String(t.code), name: String(t.name), sent, complete, terminate, quotaFull, other: sent - complete - terminate - quotaFull };
+      }),
       firstSeen: iso(r.first_seen_at), lastSynced: iso(r.last_synced_at), closedAt: iso(r.closed_at),
     };
   });
