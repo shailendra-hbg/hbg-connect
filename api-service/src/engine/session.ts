@@ -89,7 +89,7 @@ export async function recordRoutedHbg(e: Entry, checks: Check[], steps: Step[], 
   return { token, ref, code };
 }
 
-export type SessionRow = { id: number; token: string; transaction_id: number; decision_id: number; supplier_id: number; rid: string; pid: string; status: string; partner_status: string | null; supplier_cpi: number | null; is_test: number; survey_id: number | null; age: number | null; gender: string | null };
+export type SessionRow = { id: number; token: string; transaction_id: number; decision_id: number; supplier_id: number; rid: string; pid: string; status: string; partner_status: string | null; supplier_cpi: number | null; is_test: number; integration_id: number | null; survey_id: number | null; age: number | null; gender: string | null };
 
 export const findSession = async (token: string) => (await q<SessionRow>("SELECT * FROM partner_sessions WHERE token = ?", [token]))[0] ?? null;
 

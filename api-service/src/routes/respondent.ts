@@ -10,7 +10,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
 import { exec, now, q } from "../db/pool.js";
 import { STATUS_MAP } from "../adapters/innovatemr/types.js";
-import { checkUrl, signUrl } from "../lib/signature.js";
+import { checkUrl } from "../lib/signature.js";
+import { isPartner, PARTNERS } from "../adapters/partners.js";
+import { integrationId } from "../db/migrate.js";
 import { pidOf, runSecurity, type Entry } from "../engine/security.js";
 import { route } from "../engine/routing.js";
 import { findSession, markSupplierRedirect, recordOutcome, recordRejected, recordRouted, recordRoutedHbg, supplierRedirect, type Outcome } from "../engine/session.js";
@@ -88,8 +90,9 @@ export async function respondentRoutes(app: FastifyInstance) {
     const pick = routing.pick, { token, ref, code } = await recordRouted(e, checks, routing, pick, started);
     if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ?, transaction_code = ? WHERE id = ?", [ref, code, ticketId]);
     req.log.info({ token, survey: pick.externalId, supplier: sup.code }, "respondent routed");
-    const target = config.innovatemr.mode === "mock"
-      ? `${baseUrl(req)}/mock/innovatemr/survey?trackId=${token}&pid=${e.pid}&survey=${pick.externalId}`
+    const [key, partner] = Object.entries(PARTNERS).find(([, v]) => v.code === pick.integrationCode)!;
+    const target = partner.mode() === "mock"
+      ? `${baseUrl(req)}/mock/${key}/survey?trackId=${token}&pid=${e.pid}&survey=${pick.externalId}`
       : `${(e.test && pick.testEntryLink ? pick.testEntryLink : pick.entryLink).replace("[%%pid%%]", encodeURIComponent(e.pid)).replace("%%pid%%", encodeURIComponent(e.pid))}&trackId=${token}`;
     return reply.redirect(target, 302);
   });
@@ -125,14 +128,18 @@ export async function respondentRoutes(app: FastifyInstance) {
       <a class="b alt" href="${link("quotafull")}">Quota full</a><a class="b alt" href="${link("security")}">Security</a>`);
   });
 
-  /* register with InnovateMR as the redirect for every status:
-     https://<host>/return/innovatemr?trackId=%%trackId%%&pid=%%pid%%&status=%%status%%&revenue=%%revenue%%&hash= */
-  app.get<{ Querystring: { trackId?: string; status?: string; revenue?: string } }>("/return/innovatemr", async (req, reply) => {
-    const sig = checkUrl(`${baseUrl(req)}${req.url}`, config.innovatemr.hashSecret);
+  /* where partners send respondents back; &hash= last, signed their way (adapters/partners.ts)
+     InnovateMR, one URL: https://<host>/return/innovatemr?trackId=%%trackId%%&pid=%%pid%%&status=%%status%%&revenue=%%revenue%%&hash=
+     Opnion, one URL per outcome with the status fixed, they add our trackId: https://<host>/return/opnion?status=1 (2, 3, 4, 5) */
+  app.get<{ Params: { partner: string }; Querystring: { trackId?: string; status?: string; revenue?: string } }>("/return/:partner", async (req, reply) => {
+    const key = req.params.partner;
+    if (!isPartner(key)) return reply.code(404).send({ error: "not_found" });
+    const sig = PARTNERS[key].check(`${baseUrl(req)}${req.url}`);
     if (sig === "invalid" || sig === "missing") return page(reply, 403, "Link error", "<h1>We could not verify this link</h1><p>Please go back to the site you came from.</p>");
     const s = req.query.trackId ? await findSession(req.query.trackId) : null;
     const mapped = STATUS_MAP[req.query.status ?? ""];
-    if (!s || !mapped) return page(reply, 400, "Link error", "<h1>We could not find your survey session</h1><p>Please go back to the site you came from.</p>");
+    /* a partner may only settle sessions that were sent to its own surveys */
+    if (!s || !mapped || s.integration_id !== (await integrationId(PARTNERS[key].code))) return page(reply, 400, "Link error", "<h1>We could not find your survey session</h1><p>Please go back to the site you came from.</p>");
     const revenue = req.query.revenue && !Number.isNaN(Number(req.query.revenue)) ? Number(req.query.revenue) : null;
     await recordOutcome(s, mapped.status as Outcome, req.query.status!, revenue, "redirect");
     const fresh = (await findSession(s.token))!;
@@ -154,15 +161,14 @@ export async function respondentRoutes(app: FastifyInstance) {
   });
 
   /* mock mode only: stands in for the partner's survey so the whole loop can be clicked through locally */
-  app.get<{ Querystring: { trackId?: string; pid?: string; survey?: string } }>("/mock/innovatemr/survey", async (req, reply) => {
-    if (config.innovatemr.mode !== "mock") return reply.code(404).send({ error: "not_found" });
+  app.get<{ Params: { partner: string }; Querystring: { trackId?: string; pid?: string; survey?: string } }>("/mock/:partner/survey", async (req, reply) => {
+    const key = req.params.partner;
+    if (!isPartner(key) || PARTNERS[key].mode() !== "mock") return reply.code(404).send({ error: "not_found" });
     const { trackId = "", pid = "", survey = "" } = req.query;
-    const [ps] = await q<{ name: string; cpi: number }>("SELECT name, cpi FROM partner_surveys WHERE external_id = ? LIMIT 1", [survey]);
-    const link = (status: string) => {
-      const u = `${baseUrl(req)}/return/innovatemr?trackId=${encodeURIComponent(trackId)}&pid=${encodeURIComponent(pid)}&status=${status}&revenue=${status === "1" ? ps?.cpi ?? "" : ""}&surveyId=${encodeURIComponent(survey)}`;
-      return esc(config.innovatemr.hashSecret ? signUrl(`${u}&hash=`, config.innovatemr.hashSecret) : u);
-    };
-    return page(reply, 200, "Mock partner survey", `<small>MOCK INNOVATEMR SURVEY #${esc(survey)}</small><h1>${esc(ps?.name ?? "Survey")}</h1>
+    const [ps] = await q<{ name: string; cpi: number }>("SELECT name, cpi FROM partner_surveys WHERE external_id = ? AND integration_id = ?", [survey, await integrationId(PARTNERS[key].code)]);
+    const link = (status: string) => esc(PARTNERS[key].sign(
+      `${baseUrl(req)}/return/${key}?trackId=${encodeURIComponent(trackId)}&pid=${encodeURIComponent(pid)}&status=${status}&revenue=${status === "1" ? ps?.cpi ?? "" : ""}&surveyId=${encodeURIComponent(survey)}`));
+    return page(reply, 200, "Mock partner survey", `<small>MOCK ${PARTNERS[key].label.toUpperCase()} SURVEY #${esc(survey)}</small><h1>${esc(ps?.name ?? "Survey")}</h1>
       <p>This page stands in for the partner's questionnaire. Pick how the respondent's attempt ends:</p>
       <a class="b" href="${link("1")}">Complete</a><a class="b alt" href="${link("2")}">Terminate (screened out)</a>
       <a class="b alt" href="${link("3")}">Over quota</a><a class="b alt" href="${link("4")}">Quality terminate</a>`);

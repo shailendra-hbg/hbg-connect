@@ -6,12 +6,13 @@
 import type { FastifyBaseLogger } from "fastify";
 import { config } from "../config.js";
 import { exec, now, q } from "../db/pool.js";
-import { INNOVATEMR_CODE } from "../db/migrate.js";
+import { INNOVATEMR_CODE, OPNION_CODE } from "../db/migrate.js";
+import { syncOpnion } from "../adapters/opnion/sync.js";
 import { syncInnovateMR } from "../adapters/innovatemr/sync.js";
 import { sendSupplierPostbacks } from "./supplier-postbacks.js";
 
 type Job = { integrationCode: string; run: (queuedRunId?: number) => Promise<unknown> };
-export const JOBS: Record<string, Job> = { innovatemr: { integrationCode: INNOVATEMR_CODE, run: syncInnovateMR } };
+export const JOBS: Record<string, Job> = { innovatemr: { integrationCode: INNOVATEMR_CODE, run: syncInnovateMR }, opnion: { integrationCode: OPNION_CODE, run: syncOpnion } };
 
 const busy = new Set<string>();
 
