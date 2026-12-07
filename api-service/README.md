@@ -73,6 +73,14 @@ The admin creates a one-time ticket that is valid for 30 minutes and gets an ent
 - `npm test` checks the four hash methods; `npm run sync:opnion` runs one sync.
 - Shared by all partners: `src/lib/partner-http.ts` (retry, logging), `src/adapters/sync.ts` (inventory upsert), `src/adapters/partners.ts` (modes and signing).
 
+## Research For Good adapter (`src/adapters/rfg`)
+
+- `RFG_MODE=mock` (default) needs no network. `production` calls `https://api.researchforgood.com/API` with signed POSTs (`RFG_APID`, `RFG_SECRET`).
+- A sync reads `livealert/inventory/1`, then `targeting` and `createLink` per project. Only in-field projects that ask for age and gender alone are taken; re-contacts, offers and other datapoints are skipped.
+- Their entry link needs a postal code and birth date, so a supplier's link must carry `&zip=` and `&dob=YYYY-MM-DD` (with `gender`); without them RFG surveys are passed over.
+- Return URL to give RFG: `https://<host>/return/rfg?trackId={params.trackId}&status={start.result}&revenue={payout}`, signed with `&security=` (`RFG_HASH_SECRET`). Confirm the parameter name, the key and the `{params.trackId}` echo with them.
+- Not built: their duplicate check (browser fingerprint), per-quota CPI, and server-side callbacks.
+
 ## Tables
 
 `partner_surveys`, `partner_sync_runs`, `partner_postbacks`. They are created by `src/db/migrate.ts`.

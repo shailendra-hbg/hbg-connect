@@ -9,7 +9,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
 import { exec, now, q } from "../db/pool.js";
-import { STATUS_MAP } from "../adapters/innovatemr/types.js";
 import { checkUrl } from "../lib/signature.js";
 import { isPartner, PARTNERS } from "../adapters/partners.js";
 import { integrationId } from "../db/migrate.js";
@@ -27,7 +26,7 @@ const page = (reply: FastifyReply, code: number, title: string, body: string) =>
 a.b{display:block;margin:8px 0;padding:11px 14px;border-radius:8px;background:#14324a;color:#fff;text-decoration:none;text-align:center}a.b.alt{background:#eef1f5;color:#14324a}
 small{color:#8d95a7}</style></head><body><div class="c">${body}</div></body></html>`);
 
-type EntryQuery = { sup?: string; rid?: string; country?: string; age?: string; gender?: string; device?: string; ps?: string; sv?: string; mode?: string; test?: string };
+type EntryQuery = { sup?: string; rid?: string; country?: string; age?: string; gender?: string; device?: string; ps?: string; sv?: string; mode?: string; test?: string; zip?: string; dob?: string };
 
 export async function respondentRoutes(app: FastifyInstance) {
   app.get<{ Querystring: EntryQuery }>("/entry", async (req, reply) => {
@@ -48,11 +47,14 @@ export async function respondentRoutes(app: FastifyInstance) {
       ticketId = t.id;
     }
     const rid = p.rid.slice(0, 80), ua = String(req.headers["user-agent"] ?? "");
+    /* postal code and birth date go on to partners that need them; they are not stored */
+    const dob = p.dob && /^(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(p.dob) ? p.dob : null;
     const e: Entry = {
+      zip: p.zip && /^[A-Za-z0-9 -]{3,12}$/.test(p.zip) ? p.zip.trim() : null, dob,
       /* admin ticket, or a supplier using its entry_test_url (mode=test): no money, no supplier redirect or postback */
       test: ticketId != null || p.mode === "test", supplierId: sup.id, supplierCode: sup.code, rid, pid: pidOf(sup.id, rid), ip: req.ip, country: String(p.country ?? "").toUpperCase(),
       device: p.device ? p.device[0].toUpperCase() + p.device.slice(1).toLowerCase() : /Mobi|Android|iPhone/i.test(ua) ? "Mobile" : /iPad|Tablet/i.test(ua) ? "Tablet" : "Desktop",
-      age: p.age && /^\d{1,3}$/.test(p.age) ? Number(p.age) : null, gender: p.gender ? p.gender[0].toUpperCase() + p.gender.slice(1).toLowerCase() : null,
+      age: p.age && /^\d{1,3}$/.test(p.age) ? Number(p.age) : dob ? Math.floor((Date.now() - Date.parse(dob)) / 31_557_600_000) : null, gender: p.gender ? p.gender[0].toUpperCase() + p.gender.slice(1).toLowerCase() : null,
     };
 
     /* signed entry links: the supplier signs the whole link with its secret, &sig= last */
@@ -93,7 +95,8 @@ export async function respondentRoutes(app: FastifyInstance) {
     const [key, partner] = Object.entries(PARTNERS).find(([, v]) => v.code === pick.integrationCode)!;
     const target = partner.mode() === "mock"
       ? `${baseUrl(req)}/mock/${key}/survey?trackId=${token}&pid=${e.pid}&survey=${pick.externalId}`
-      : `${(e.test && pick.testEntryLink ? pick.testEntryLink : pick.entryLink).replace("[%%pid%%]", encodeURIComponent(e.pid)).replace("%%pid%%", encodeURIComponent(e.pid))}&trackId=${token}`;
+      : `${(e.test && pick.testEntryLink ? pick.testEntryLink : pick.entryLink).replace("[%%pid%%]", encodeURIComponent(e.pid)).replace("%%pid%%", encodeURIComponent(e.pid))
+        .replace(/\[%%(country|zip|dob|gender)%%\]/g, (_, k: "country" | "zip" | "dob" | "gender") => encodeURIComponent(k === "gender" ? (e.gender?.[0] ?? "") : e[k] ?? ""))}&trackId=${token}`;
     return reply.redirect(target, 302);
   });
 
@@ -130,18 +133,19 @@ export async function respondentRoutes(app: FastifyInstance) {
 
   /* where partners send respondents back; &hash= last, signed their way (adapters/partners.ts)
      InnovateMR, one URL: https://<host>/return/innovatemr?trackId=%%trackId%%&pid=%%pid%%&status=%%status%%&revenue=%%revenue%%&hash=
-     Opnion, one URL per outcome with the status fixed, they add our trackId: https://<host>/return/opnion?status=1 (2, 3, 4, 5) */
+     Opnion, one URL per outcome with the status fixed, they add our trackId: https://<host>/return/opnion?status=1 (2, 3, 4, 5)
+     Research For Good, one URL, &security= last: https://<host>/return/rfg?trackId={params.trackId}&status={start.result}&revenue={payout} */
   app.get<{ Params: { partner: string }; Querystring: { trackId?: string; status?: string; revenue?: string } }>("/return/:partner", async (req, reply) => {
     const key = req.params.partner;
     if (!isPartner(key)) return reply.code(404).send({ error: "not_found" });
     const sig = PARTNERS[key].check(`${baseUrl(req)}${req.url}`);
     if (sig === "invalid" || sig === "missing") return page(reply, 403, "Link error", "<h1>We could not verify this link</h1><p>Please go back to the site you came from.</p>");
     const s = req.query.trackId ? await findSession(req.query.trackId) : null;
-    const mapped = STATUS_MAP[req.query.status ?? ""];
+    const mapped = (PARTNERS[key].statuses as Record<string, string>)[req.query.status ?? ""];
     /* a partner may only settle sessions that were sent to its own surveys */
     if (!s || !mapped || s.integration_id !== (await integrationId(PARTNERS[key].code))) return page(reply, 400, "Link error", "<h1>We could not find your survey session</h1><p>Please go back to the site you came from.</p>");
     const revenue = req.query.revenue && !Number.isNaN(Number(req.query.revenue)) ? Number(req.query.revenue) : null;
-    await recordOutcome(s, mapped.status as Outcome, req.query.status!, revenue, "redirect");
+    await recordOutcome(s, mapped as Outcome, req.query.status!, revenue, "redirect");
     const fresh = (await findSession(s.token))!;
     const url = s.is_test ? `${baseUrl(req)}/end?status=${fresh.status}&test=1` : await supplierRedirect(s.supplier_id, fresh.status as Outcome, s.rid, baseUrl(req));
     await markSupplierRedirect(s, url);
@@ -171,6 +175,6 @@ export async function respondentRoutes(app: FastifyInstance) {
     return page(reply, 200, "Mock partner survey", `<small>MOCK ${PARTNERS[key].label.toUpperCase()} SURVEY #${esc(survey)}</small><h1>${esc(ps?.name ?? "Survey")}</h1>
       <p>This page stands in for the partner's questionnaire. Pick how the respondent's attempt ends:</p>
       <a class="b" href="${link("1")}">Complete</a><a class="b alt" href="${link("2")}">Terminate (screened out)</a>
-      <a class="b alt" href="${link("3")}">Over quota</a><a class="b alt" href="${link("4")}">Quality terminate</a>`);
+      <a class="b alt" href="${link("3")}">Over quota</a><a class="b alt" href="${link(PARTNERS[key].quality)}">Quality terminate</a>`);
   });
 }

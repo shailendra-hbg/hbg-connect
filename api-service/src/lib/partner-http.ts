@@ -1,4 +1,4 @@
-/* One GET to a demand partner: x-access-token, retry on 5xx/429/timeouts, every call logged to api_logs.
+/* One call to a demand partner (a GET with x-access-token unless the adapter builds its own request): retry on 5xx/429/timeouts, every call logged to api_logs.
    In mock mode the answer comes from `mock` and nothing leaves the machine. */
 
 import { correlationId, logCall } from "./api-log.js";
@@ -8,15 +8,20 @@ export class PartnerError extends Error {
   constructor(message: string, readonly code: string, readonly httpStatus = 0) { super(message); }
 }
 
-type Opts = { integrationId: number; mode: PartnerMode; base: string; token: string; tokenName: string };
+type Opts = {
+  integrationId: number; mode: PartnerMode; base: string; token: string; tokenName: string;
+  /** for partners that sign each request or wrap answers differently */
+  request?: (base: string, body?: string) => [string, RequestInit];
+  unwrap?: (body: unknown) => unknown;
+};
 
-export function createCaller({ integrationId, mode, base, token, tokenName }: Opts) {
+export function createCaller({ integrationId, mode, base, token, tokenName, request, unwrap }: Opts) {
   let calls = 0;
-  async function get<T>(path: string, mock: () => T): Promise<T> {
+  async function get<T>(path: string, mock: () => T, payload?: string): Promise<T> {
     calls++;
     const started = Date.now(), cid = correlationId();
     const log = (statusCode: number, t0: number, errorType?: string, retryCount = 0, endpoint = path) =>
-      logCall({ integrationId, endpoint, method: "GET", statusCode, latencyMs: Date.now() - t0, errorType, retryCount, correlationId: cid });
+      logCall({ integrationId, endpoint, method: request ? "POST" : "GET", statusCode, latencyMs: Date.now() - t0, errorType, retryCount, correlationId: cid });
     if (mode === "mock") {
       const data = mock();
       await log(200, started, undefined, 0, `mock:${path}`);
@@ -28,7 +33,8 @@ export function createCaller({ integrationId, mode, base, token, tokenName }: Op
       if (attempt) await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
       const t0 = Date.now();
       try {
-        const res = await fetch(base + path, { headers: { "x-access-token": token, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30_000) });
+        const [url, init] = request ? request(base, payload) : [base + path, { headers: { "x-access-token": token, "Content-Type": "application/json" } }];
+        const res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
         if (res.status >= 500 || res.status === 429) {
           lastErr = new PartnerError(`Partner answered ${res.status}`, `HTTP_${res.status}`, res.status);
           await log(res.status, t0, lastErr.code, attempt);
@@ -39,8 +45,10 @@ export function createCaller({ integrationId, mode, base, token, tokenName }: Op
           await log(res.status, t0, code, attempt);
           throw new PartnerError(`Partner answered ${res.status}`, code, res.status);
         }
-        const body = (await res.json()) as { apiStatus: string; msg?: string; result: T };
+        const answer: unknown = await res.json();
         await log(res.status, t0, undefined, attempt);
+        if (unwrap) return unwrap(answer) as T;
+        const body = answer as { apiStatus: string; msg?: string; result: T };
         if (String(body.apiStatus).toLowerCase() !== "success") throw new PartnerError(body.msg || "Partner returned apiStatus " + body.apiStatus, "API_STATUS", res.status);
         return body.result;
       } catch (e) {

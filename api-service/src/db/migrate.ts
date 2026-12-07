@@ -5,6 +5,7 @@ import { exec, pool, q } from "./pool.js";
 
 export const INNOVATEMR_CODE = "INT-IMR-001";
 export const OPNION_CODE = "INT-OPN-001";
+export const RFG_CODE = "INT-RFG-001";
 
 export async function migrate() {
   /* the partner's live survey inventory, one row per partner survey */
@@ -77,6 +78,8 @@ const PARTNER_ROWS = [
     docs: "https://developer.innovatemr.com/supplier-api-4846619f0", about: "Pulls InnovateMR survey inventory (surveys, targeting, quotas) and receives their status postbacks." },
   { code: OPNION_CODE, integration: "Opnion Supplier API", client: "Opnion", legal: "Opnion", website: "https://opnion.io",
     docs: "https://developer.opnion.io/", about: "Pulls Opnion survey inventory (surveys, qualifications, quotas); outcomes come back on signed redirects." },
+  { code: RFG_CODE, integration: "Research For Good API", client: "Research For Good", legal: "Research For Good", website: "https://www.researchforgood.com",
+    docs: "https://docs.researchforgood.com/RFGAPI/livealert/apidocs/index.html", about: "Pulls Research For Good projects (targeting, quotas, entry links); outcomes come back on signed redirects." },
 ];
 
 /* A demand partner is the buyer of the work routed to its surveys, so it gets an integration and a client like Toluna
