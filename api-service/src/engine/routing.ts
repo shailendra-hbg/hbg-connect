@@ -11,7 +11,7 @@ type Quota = { quotaName?: string; RemainingN: number; quotaStatus: string; targ
 export type Candidate = { id: number; integrationId: number; integrationCode: string; clientId: number | null; externalId: string; name: string; cpi: number; ir: number; loi: number | null; entryLink: string; testEntryLink: string | null; score: number };
 export type RoutingResult = { pick: Candidate | null; considered: number; steps: { stage: string; text: string; res: "ok" | "fail" }[]; attempts: { id: number; name: string; score: number; ok: boolean; text: string }[] };
 
-type Raw = { testEntryLink?: string; excluded_surveys?: (number | string)[]; excluded_status?: string[] };
+type Raw = { needs?: ("zip" | "dob" | "gender")[]; shut?: boolean; noDevices?: string[]; testEntryLink?: string; excluded_surveys?: (number | string)[]; excluded_status?: string[] };
 const EXCLUDED_STATUS: Record<string, string> = { "Client Completes": "complete", "Client Fails": "terminate", "Client OverQuota": "quota_full", "Client Quality Termination": "security" };
 
 const parse = <T,>(v: unknown): T | null => { try { return v == null ? null : (JSON.parse(String(v)) as T); } catch { return null; } };
@@ -27,12 +27,22 @@ function misfit(e: Entry, device: string, targeting: Question[], quotas: Quota[]
     }
     if (qn.QuestionKey === "GENDER" && e.gender && !qn.Options.some((o) => norm(o.OptionText) === norm(e.gender!))) return `gender ${e.gender} not targeted`;
   }
-  /* a closed quota that targets exactly this respondent's gender means they would be over quota */
-  if (e.gender) {
-    const full = quotas.find((qt) => (qt.quotaStatus.toLowerCase() !== "open" || qt.RemainingN <= 0) && qt.targeting?.GENDER?.some((o) => norm(o.OptionText) === norm(e.gender!)));
-    if (full) return `quota ${full.quotaName ?? "for " + e.gender} is full`;
-  }
-  return null;
+  /* a closed quota the respondent falls in (every gender / age condition it has) means they would be over quota */
+  const full = quotas.find((qt) => {
+    const g = qt.targeting?.GENDER, a = qt.targeting?.AGE;
+    return (qt.quotaStatus.toLowerCase() !== "open" || qt.RemainingN <= 0) && !!(g || a)
+      && (!g || (!!e.gender && g.some((o) => norm(o.OptionText) === norm(e.gender!))))
+      && (!a || (e.age != null && a.some((o) => e.age! >= (o.ageStart ?? 0) && e.age! <= (o.ageEnd ?? 200))));
+  });
+  return full ? `quota ${full.quotaName ?? "for this respondent"} is full` : null;
+}
+
+/** conditions the partner puts on the whole survey */
+function barred(e: Entry, raw: Raw | null): string | null {
+  if (raw?.shut) return "closed for now by the partner";
+  const missing = (raw?.needs ?? []).filter((k) => !e[k]);
+  if (missing.length) return `link has no ${missing.join(", ")}`;
+  return raw?.noDevices?.includes(e.device) ? `not for ${e.device}` : null;
 }
 
 export async function route(e: Entry, onlySurveyId?: number): Promise<RoutingResult> {
@@ -57,7 +67,7 @@ export async function route(e: Entry, onlySurveyId?: number): Promise<RoutingRes
     const raw = parse<Raw>(r.raw);
     const c: Candidate = { id: Number(r.id), integrationId: Number(r.integration_id), integrationCode: String(r.integration_code), clientId: r.client_id == null ? null : Number(r.client_id), externalId: String(r.external_id), name: String(r.name), cpi: Number(r.cpi), ir: Number(r.ir),
       loi: r.loi == null ? null : Number(r.loi), entryLink: String(r.entry_link), testEntryLink: raw?.testEntryLink ?? null, score: Math.round(Number(r.cpi) * Number(r.ir)) / 100 };
-    const why = taken.has(c.id) ? "already taken by this respondent" : linked(c.integrationId, raw) ? "took a linked survey" : misfit(e, String(r.device ?? "All"), parse<Question[]>(r.targeting) ?? [], parse<Quota[]>(r.quotas) ?? []);
+    const why = taken.has(c.id) ? "already taken by this respondent" : linked(c.integrationId, raw) ? "took a linked survey" : barred(e, raw) ?? misfit(e, String(r.device ?? "All"), parse<Question[]>(r.targeting) ?? [], parse<Quota[]>(r.quotas) ?? []);
     attempts.push({ id: c.id, name: c.name, score: c.score, ok: !why, text: why ?? "fits" });
     if (!why) fits.push(c);
   }

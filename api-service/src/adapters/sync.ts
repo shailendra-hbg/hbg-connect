@@ -11,7 +11,7 @@ export type PartnerSurvey = {
   externalId: string; name: string; country: string; countryCode: string | null; language: string; device: string;
   cpi: number | null; loi: number; ir: number; targetN: number; remainingN: number; completes: number | null;
   entryLink: string; isQuota: boolean; raw: object;
-  detail: () => Promise<{ targeting: unknown; quotas: unknown; raw?: object }>;
+  detail: () => Promise<{ targeting: unknown; quotas: unknown; raw?: object; entryLink?: string }>;
 };
 export type SyncResult = { runId: number; outcome: "success" | "partial" | "failed"; fetched: number; created: number; updated: number; closed: number; calls: number; error?: string };
 
@@ -41,10 +41,10 @@ export async function syncPartner(code: string, connect: (integrationId: number)
       try { detail = await s.detail(); }
       catch (e) { errors.push(`${s.externalId}: ${e instanceof Error ? e.message : e}`); } // one survey must not stop the rest
       const vals = [s.name, s.country, s.countryCode, s.language, s.device, s.cpi, s.loi, s.ir, s.targetN, s.remainingN, s.completes,
-        s.entryLink, s.isQuota ? 1 : 0, detail?.targeting ? JSON.stringify(detail.targeting) : null, detail?.quotas ? JSON.stringify(detail.quotas) : null,
+        detail?.entryLink ?? s.entryLink, s.isQuota ? 1 : 0, detail?.targeting ? JSON.stringify(detail.targeting) : null, detail?.quotas ? JSON.stringify(detail.quotas) : null,
         detail ? JSON.stringify({ ...s.raw, ...detail.raw }) : null];
       if (known.has(s.externalId)) {
-        await exec(`UPDATE partner_surveys SET name=?, country=?, country_code=?, language=?, device=?, cpi=?, loi=?, ir=?, target_n=?, remaining_n=?, completes=?, entry_link=?, is_quota=?,
+        await exec(`UPDATE partner_surveys SET name=?, country=?, country_code=?, language=?, device=?, cpi=?, loi=?, ir=?, target_n=?, remaining_n=?, completes=?, entry_link=COALESCE(NULLIF(?, ''), entry_link), is_quota=?,
           targeting=COALESCE(?, targeting), quotas=COALESCE(?, quotas), raw=COALESCE(?, raw), status='live', closed_at=NULL, last_synced_at=? WHERE integration_id=? AND external_id=?`, [...vals, ts, intId, s.externalId]);
         res.updated++;
         known.delete(s.externalId);

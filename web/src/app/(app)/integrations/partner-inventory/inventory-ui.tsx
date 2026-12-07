@@ -99,6 +99,7 @@ function TestEntryForm({ suppliers, countries, surveys, close }: TestProps & { c
           <div><Label htmlFor="t-age">Age</Label><Input id="t-age" name="age" type="number" min={13} max={99} defaultValue={35} /></div>
           <div><Label htmlFor="t-g">Gender</Label><Select id="t-g" name="gender" defaultValue="Female"><option value="">Not sent</option><option>Male</option><option>Female</option></Select></div>
           <div><Label htmlFor="t-d">Device</Label><Select id="t-d" name="device" defaultValue="Desktop"><option>Desktop</option><option>Mobile</option><option>Tablet</option></Select></div>
+          <div><Label htmlFor="t-zip">Postal Code</Label><Input id="t-zip" name="zip" maxLength={12} defaultValue="10001" /></div>
         </div>
         <div><Label htmlFor="t-s">Survey</Label><Select id="t-s" name="survey" defaultValue=""><option value="">Best match (let routing choose)</option>
           {surveys.filter((s) => s.country === country).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></div>

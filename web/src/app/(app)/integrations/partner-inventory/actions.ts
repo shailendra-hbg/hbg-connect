@@ -41,6 +41,8 @@ export async function createTestEntry(_: unknown, fd: FormData): Promise<{ ok?: 
     if (!canDo(user.permissions, "API.Integration.Edit")) return { error: "You do not have permission to run a test entry." };
     const supplierId = Number(fd.get("supplierId")), country = String(fd.get("country") ?? "").toUpperCase(), gender = String(fd.get("gender") ?? ""),
       device = String(fd.get("device") ?? "Desktop"), ageRaw = String(fd.get("age") ?? "").trim(), survey = Number(fd.get("survey")) || null;
+    const zip = String(fd.get("zip") ?? "").trim();
+    if (zip && !/^[A-Za-z0-9 -]{3,12}$/.test(zip)) return { error: "Enter a valid postal code." };
     if (!/^[A-Z]{2}$/.test(country)) return { error: "Select a country." };
     if (ageRaw && !/^\d{1,3}$/.test(ageRaw)) return { error: "Age must be a number." };
     if (!GENDERS.includes(gender) || !DEVICES.includes(device)) return { error: "Select a valid gender and device." };
@@ -53,6 +55,9 @@ export async function createTestEntry(_: unknown, fd: FormData): Promise<{ ok?: 
       VALUES (${ticket}, ${supplierId}, ${user.id}, ${profile}, ${at(new Date())}, ${at(new Date(Date.now() + 30 * 60_000))})`);
     const q = new URLSearchParams({ sup: String(sup.code), rid, country, device, test: ticket });
     if (ageRaw) q.set("age", ageRaw);
+    /* partners that ask for a birth date get 1 January of the matching year */
+    if (zip) q.set("zip", zip);
+    if (ageRaw) q.set("dob", `${new Date().getUTCFullYear() - Number(ageRaw)}-01-01`);
     if (gender) q.set("gender", gender);
     if (survey) q.set("ps", String(survey));
     await audit(user.id, "created", "supplier", supplierId, `created a Live Test entry for ${String(sup.name)} (${profile})`);

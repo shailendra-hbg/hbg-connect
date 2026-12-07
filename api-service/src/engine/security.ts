@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { q } from "../db/pool.js";
 
-export type Entry = { test?: boolean; supplierId: number; supplierCode: string; rid: string; pid: string; ip: string; country: string; device: string; age: number | null; gender: string | null };
+export type Entry = { test?: boolean; supplierId: number; supplierCode: string; rid: string; pid: string; ip: string; country: string; device: string; age: number | null; gender: string | null; zip?: string | null; dob?: string | null };
 export type Check = { name: string; ok: boolean; text: string; reason?: string };
 
 /** our own persistent respondent id: the same supplier + rid always gives the same PID (partners expect this) */

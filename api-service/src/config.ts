@@ -34,6 +34,13 @@ export const config = {
     hashSecret: process.env.OPNION_HASH_SECRET ?? "",
     hashAlgo: (["md5", "sha1", "sha3-256"].includes(process.env.OPNION_HASH_ALGO ?? "") ? process.env.OPNION_HASH_ALGO : "sha256") as "sha256" | "md5" | "sha1" | "sha3-256",
   },
+  rfg: {
+    mode: mode(process.env.RFG_MODE),
+    baseUrl: process.env.RFG_BASE_URL ?? "",
+    apid: process.env.RFG_APID ?? "",
+    secret: process.env.RFG_SECRET ?? "",
+    hashSecret: process.env.RFG_HASH_SECRET ?? "",
+  },
 };
 
 /* In production (NODE_ENV=production) a missing setting stops the service at start with a clear message,
@@ -48,10 +55,13 @@ export function checkProductionConfig(log: { warn: (msg: string) => void }) {
   if (config.innovatemr.mode !== "mock" && !config.innovatemr.hashSecret) problems.push("INNOVATEMR_HASH_SECRET is required so partner redirects and postbacks can be verified");
   if (config.opnion.mode !== "mock" && !config.opnion.token) problems.push(`OPNION_TOKEN is required when OPNION_MODE=${config.opnion.mode}`);
   if (config.opnion.mode !== "mock" && !config.opnion.hashSecret) problems.push("OPNION_HASH_SECRET is required so partner redirects can be verified");
+  if (config.rfg.mode !== "mock" && !(config.rfg.apid && config.rfg.secret)) problems.push(`RFG_APID and RFG_SECRET are required when RFG_MODE=${config.rfg.mode}`);
+  if (config.rfg.mode !== "mock" && !config.rfg.hashSecret) problems.push("RFG_HASH_SECRET is required so partner redirects can be verified");
   if (problems.length) throw new Error(`HBG Connect API cannot start in production:\n  - ${problems.join("\n  - ")}\nSet these in api-service/.env (see .env.example).`);
   const mocks = [
     config.innovatemr.mode === "mock" && "INNOVATEMR_MODE=mock (fake partner inventory)",
     config.opnion.mode === "mock" && "OPNION_MODE=mock (fake partner inventory)",
+    config.rfg.mode === "mock" && "RFG_MODE=mock (fake partner inventory)",
     config.mockClientSurveys && "MOCK_CLIENT_SURVEYS is on (respondents see a stand-in, not the client survey)",
     config.supplierPostbackMode === "mock" && "SUPPLIER_POSTBACK_MODE=mock (supplier postbacks are recorded, not sent)",
   ].filter(Boolean);

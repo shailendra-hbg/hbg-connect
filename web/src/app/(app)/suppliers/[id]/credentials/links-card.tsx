@@ -23,7 +23,7 @@ export function LinksCard({ supplierId, code, entryBase, links, canEdit }: { sup
   const [secret, setSecret] = useState<string | null>(null);
   const [rotating, startRotate] = useTransition();
   const [state, action, pending] = useActionState(updateSupplierLinks.bind(null, supplierId), undefined);
-  const entry = `${entryBase}/entry?sup=${code}&rid={RESPONDENT_ID}&country={CC}&age={AGE}&gender={GENDER}`;
+  const entry = `${entryBase}/entry?sup=${code}&rid={RESPONDENT_ID}&country={CC}&age={AGE}&gender={GENDER}&zip={POSTAL_CODE}&dob={YYYY-MM-DD}`;
 
   useEffect(() => {
     if (state?.ok) { toast.success("Respondent links saved"); setOpen(false); } // eslint-disable-line react-hooks/set-state-in-effect

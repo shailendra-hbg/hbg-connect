@@ -10,7 +10,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "sync:innovatemr": "tsx src/workers/run-sync.ts innovatemr",
     "sync:opnion": "tsx src/workers/run-sync.ts opnion",
-    "test": "tsx src/adapters/opnion/signature.test.ts",
+    "sync:rfg": "tsx src/workers/run-sync.ts rfg",
+    "test": "tsx src/adapters/opnion/signature.test.ts && tsx src/adapters/rfg/signature.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
