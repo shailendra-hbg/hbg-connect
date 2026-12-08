@@ -41,6 +41,16 @@ export const config = {
     secret: process.env.RFG_SECRET ?? "",
     hashSecret: process.env.RFG_HASH_SECRET ?? "",
   },
+  toluna: {
+    mode: mode(process.env.TOLUNA_MODE),
+    coreUrl: (process.env.TOLUNA_CORE_URL ?? "").replace(/\/$/, ""),
+    esUrl: (process.env.TOLUNA_ES_URL ?? "").replace(/\/$/, ""),
+    apiKey: process.env.TOLUNA_API_KEY ?? "",
+    partnerGuid: process.env.TOLUNA_PARTNER_GUID ?? "",
+    panels: process.env.TOLUNA_PANELS ?? "",
+    usdCurrencyId: num(process.env.TOLUNA_USD_CURRENCY_ID, 0),
+    hashSecret: process.env.TOLUNA_HASH_SECRET ?? "",
+  },
 };
 
 /* In production (NODE_ENV=production) a missing setting stops the service at start with a clear message,
@@ -57,11 +67,15 @@ export function checkProductionConfig(log: { warn: (msg: string) => void }) {
   if (config.opnion.mode !== "mock" && !config.opnion.hashSecret) problems.push("OPNION_HASH_SECRET is required so partner redirects can be verified");
   if (config.rfg.mode !== "mock" && !(config.rfg.apid && config.rfg.secret)) problems.push(`RFG_APID and RFG_SECRET are required when RFG_MODE=${config.rfg.mode}`);
   if (config.rfg.mode !== "mock" && !config.rfg.hashSecret) problems.push("RFG_HASH_SECRET is required so partner redirects can be verified");
+  const t = config.toluna;
+  if (t.mode !== "mock" && !(t.coreUrl && t.esUrl && t.apiKey && t.partnerGuid && t.panels && t.usdCurrencyId)) problems.push(`TOLUNA_CORE_URL, TOLUNA_ES_URL, TOLUNA_API_KEY, TOLUNA_PARTNER_GUID, TOLUNA_PANELS and TOLUNA_USD_CURRENCY_ID are required when TOLUNA_MODE=${t.mode}`);
+  if (t.mode !== "mock" && !t.hashSecret) problems.push("TOLUNA_HASH_SECRET is required so partner redirects and notifications can be verified");
   if (problems.length) throw new Error(`HBG Connect API cannot start in production:\n  - ${problems.join("\n  - ")}\nSet these in api-service/.env (see .env.example).`);
   const mocks = [
     config.innovatemr.mode === "mock" && "INNOVATEMR_MODE=mock (fake partner inventory)",
     config.opnion.mode === "mock" && "OPNION_MODE=mock (fake partner inventory)",
     config.rfg.mode === "mock" && "RFG_MODE=mock (fake partner inventory)",
+    config.toluna.mode === "mock" && "TOLUNA_MODE=mock (fake partner inventory)",
     config.mockClientSurveys && "MOCK_CLIENT_SURVEYS is on (respondents see a stand-in, not the client survey)",
     config.supplierPostbackMode === "mock" && "SUPPLIER_POSTBACK_MODE=mock (supplier postbacks are recorded, not sent)",
   ].filter(Boolean);

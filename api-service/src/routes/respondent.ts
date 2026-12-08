@@ -93,8 +93,23 @@ export async function respondentRoutes(app: FastifyInstance) {
     if (ticketId != null) await exec("UPDATE partner_test_tickets SET session_ref = ?, transaction_code = ? WHERE id = ?", [ref, code, ticketId]);
     req.log.info({ token, survey: pick.externalId, supplier: sup.code }, "respondent routed");
     const [key, partner] = Object.entries(PARTNERS).find(([, v]) => v.code === pick.integrationCode)!;
+    /* a link made for this respondent: asked for in mock mode too, so the calls show in the API logs */
+    let own: string | null = null;
+    if ("entry" in partner) {
+      try { own = await partner.entry(e, pick); }
+      catch (err) {
+        /* the quota filled or the partner refused them: close the session and send them back */
+        req.log.warn({ err, token, survey: pick.externalId }, "partner gave no survey link");
+        const s = (await findSession(token))!;
+        await recordOutcome(s, "quota_full", "no link", null, "redirect");
+        const url = await back("quota_full");
+        await markSupplierRedirect(s, url);
+        return reply.redirect(url, 302);
+      }
+    }
     const target = partner.mode() === "mock"
       ? `${baseUrl(req)}/mock/${key}/survey?trackId=${token}&pid=${e.pid}&survey=${pick.externalId}`
+      : own ? `${own}${own.includes("?") ? "&" : "?"}trackId=${token}`
       : `${(e.test && pick.testEntryLink ? pick.testEntryLink : pick.entryLink).replace("[%%pid%%]", encodeURIComponent(e.pid)).replace("%%pid%%", encodeURIComponent(e.pid))
         .replace(/\[%%(country|zip|dob|gender)%%\]/g, (_, k: "country" | "zip" | "dob" | "gender") => encodeURIComponent(k === "gender" ? (e.gender?.[0] ?? "") : e[k] ?? ""))}&trackId=${token}`;
     return reply.redirect(target, 302);
@@ -134,7 +149,8 @@ export async function respondentRoutes(app: FastifyInstance) {
   /* where partners send respondents back; &hash= last, signed their way (adapters/partners.ts)
      InnovateMR, one URL: https://<host>/return/innovatemr?trackId=%%trackId%%&pid=%%pid%%&status=%%status%%&revenue=%%revenue%%&hash=
      Opnion, one URL per outcome with the status fixed, they add our trackId: https://<host>/return/opnion?status=1 (2, 3, 4, 5)
-     Research For Good, one URL, &security= last: https://<host>/return/rfg?trackId={params.trackId}&status={start.result}&revenue={payout} */
+     Research For Good, one URL, &security= last: https://<host>/return/rfg?trackId={params.trackId}&status={start.result}&revenue={payout}
+     Toluna, one end page per outcome with the status fixed, they add our trackId and &encValue=: https://<host>/return/toluna?status=1 (2, 3, 4) */
   app.get<{ Params: { partner: string }; Querystring: { trackId?: string; status?: string; revenue?: string } }>("/return/:partner", async (req, reply) => {
     const key = req.params.partner;
     if (!isPartner(key)) return reply.code(404).send({ error: "not_found" });
