@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { closeFinishedMonths } from "@/lib/month-close";
 
 /* reconciliation.php: one record per survey per month. The client file sets approved completes; rejections for supplier
    quality are not paid to the supplier, the rest HBG absorbs. Supplier claims are matched to HBG's counts. Adjustments
@@ -17,6 +18,7 @@ const dt = (v: string | number | null) => (v == null ? "" : String(v).replace(" 
 const monthAdd = (m: string, n: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
 
 export async function loadReconciliation(sp: Sp = {}) {
+  await closeFinishedMonths();
   const today = ymd(new Date()), cur = today.slice(0, 7);
   const run = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as [Row[]])[0];
   const [recs, lines, adjs, hist, cls] = await Promise.all([
@@ -33,7 +35,9 @@ export async function loadReconciliation(sp: Sp = {}) {
     const id = Number(r.id), ls = lines.filter((l) => Number(l.record_id) === id).map((l) => {
       const hbg = Number(l.hbg_completes), hasFile = l.client_approved != null, appr = hasFile ? Number(l.client_approved) : hbg;
       const fault = hasFile ? Number(l.rejected_supplier) : 0, other = hasFile ? Number(l.rejected_other) : 0, claimed = l.supplier_claimed == null ? hbg : Number(l.supplier_claimed);
-      return { id: Number(l.id), supplierId: Number(l.supplier_id), supplier: String(l.supplier ?? ""), hbg, hasFile, appr, fault, other, claimed, diff: claimed - hbg, payable: hbg - fault,
+      /* one supplier can have several lines when rates differ (partner studies): the rate tells them apart */
+      const many = lines.filter((x) => x.record_id === l.record_id && x.supplier_id === l.supplier_id).length > 1;
+      return { id: Number(l.id), supplierId: Number(l.supplier_id), supplier: `${l.supplier ?? ""}${many ? ` ($${Number(l.client_cpi).toFixed(2)})` : ""}`, hbg, hasFile, appr, fault, other, claimed, diff: claimed - hbg, payable: hbg - fault,
         cpi: Number(l.client_cpi), scpi: Number(l.supplier_cpi), reasons: l.reasons ? String(l.reasons).split(/\s*,\s*/) : [] };
     });
     const ad = adjs.filter((a) => Number(a.record_id) === id).map((a) => ({
@@ -66,7 +70,7 @@ export async function loadReconciliation(sp: Sp = {}) {
       ...(closed && !hist.some((h) => Number(h.entity_id) === id && /^Reconciled/.test(String(h.text))) ? [{ at: closed, text: `Reconciled by ${r.closed_by ?? owner}`, by: null }] : []),
     ].sort((a, b) => b.at.localeCompare(a.at));
     return {
-      id, code: String(r.code), surveyId: Number(r.survey_id), survey: String(r.sv_code ?? ""), name: String(r.sv_name ?? ""), clientId: Number(r.client_id), client: String(r.client ?? ""),
+      id, code: String(r.code), surveyId: Number(r.survey_id), survey: String(r.sv_code ?? (Number(r.survey_id) ? "" : "Partner studies")), name: String(r.sv_name ?? (Number(r.survey_id) ? "" : "Partner studies")), clientId: Number(r.client_id), client: String(r.client ?? ""),
       month: String(r.month), cpi, status: String(r.status), ownerId: Number(r.owner_id ?? 0), owner, opened, file, closed, note: r.note ? String(r.note) : "",
       lines: ls, adjustments: ad, t, differences, blockers, reasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]), history,
     };

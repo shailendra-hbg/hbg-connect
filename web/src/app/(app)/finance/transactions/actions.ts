@@ -4,7 +4,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db, financeTransactions, transactionAdjustments } from "@/db";
+import { db, financeTransactions, reconRecords, transactionAdjustments } from "@/db";
 import { assertPermission } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { canDo } from "@/lib/permissions";
@@ -39,6 +39,9 @@ export async function reviewTransaction(id: number, review: "Approved" | "Reject
     if (rejected && fault !== "supplier" && fault !== "other") return { error: "Choose whose fault it is." };
     const [t] = await db.select().from(financeTransactions).where(eq(financeTransactions.id, id));
     if (!t) return { error: "Transaction not found." };
+    const [rec] = await db.select({ code: reconRecords.code, status: reconRecords.status }).from(reconRecords)
+      .where(and(eq(reconRecords.surveyId, t.surveyId), eq(reconRecords.clientId, t.clientId), eq(reconRecords.month, t.month)));
+    if (rec && rec.status !== "Open" && rec.status !== "In Field") return { error: `${rec.code} is ${rec.status.toLowerCase()}; settle this month on the Reconciliation screen.` };
     /* only a pending line can be decided, so two people cannot overwrite each other */
     const [r] = await db.update(financeTransactions).set({ review, fault: rejected ? fault : null, reason })
       .where(and(eq(financeTransactions.id, id), eq(financeTransactions.review, "Pending")));

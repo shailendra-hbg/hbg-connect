@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { closeFinishedMonths } from "@/lib/month-close";
 
 /* client-billing.php: one billing period per client per month. A month is invoiced once every record for that client is
    reconciled; the invoice bills the client-approved completes. Payments come in against the invoice (part payments allowed). */
@@ -15,6 +16,7 @@ const addDays = (d: string, n: number) => ymd(new Date(Date.parse(`${d}T00:00:00
 const RANK = ["Discrepancy", "Open", "In Progress", "In Field", "Reconciled"];
 
 export async function loadBilling(sp: Sp = {}) {
+  await closeFinishedMonths();
   const today = ymd(new Date()), cur = today.slice(0, 7), year = cur.slice(0, 4);
   const run = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as [Row[]])[0];
   const [cls, per, accr, invs, pays, hist] = await Promise.all([
