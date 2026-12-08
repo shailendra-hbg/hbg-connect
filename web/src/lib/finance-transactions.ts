@@ -12,7 +12,7 @@ export const TX_PAGE = 25;
 const monthAdd = (m: string, n: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
 
 const BASE = sql`FROM finance_transactions t
-  LEFT JOIN recon_records r ON r.survey_id = t.survey_id AND r.month = t.month
+  LEFT JOIN recon_records r ON r.survey_id = t.survey_id AND r.client_id = t.client_id AND r.month = t.month
   LEFT JOIN (SELECT transaction_id, SUM(IF(side = 'rev', amount, 0)) AS adj_rev, SUM(IF(side = 'cost', amount, 0)) AS adj_cost, COUNT(*) AS adj_n FROM transaction_adjustments GROUP BY transaction_id) a ON a.transaction_id = t.id`;
 const REV = sql`(IF(t.review = 'Approved', t.client_cpi, 0) + COALESCE(a.adj_rev, 0))`;
 const COST = sql`(IF(t.review = 'Rejected' AND t.fault = 'supplier', 0, t.supplier_cpi) + COALESCE(a.adj_cost, 0))`;

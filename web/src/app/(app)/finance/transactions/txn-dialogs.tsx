@@ -18,6 +18,8 @@ export type TxnView = {
 };
 type Decision = "Approved" | "Rejected";
 const Ctx = createContext<{ view: (t: TxnView) => void; adjust: (t: TxnView) => void; review: (t: TxnView, d: Decision) => void; canAdjust: boolean }>({ view: () => {}, adjust: () => {}, review: () => {}, canAdjust: false });
+/* once a month's record has a client file or is closed, it is settled on the Reconciliation screen */
+const reviewable = (t: TxnView) => t.review === "Pending" && (t.recon === "In Field" || t.recon === "Open");
 const money = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(v).toFixed(2)}`;
 const when = (d: string) => new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -41,7 +43,7 @@ export function TxnOpen({ t, children }: { t: TxnView; children: React.ReactNode
 }
 export function TxnMenu({ t }: { t: TxnView }) {
   const { view, adjust, review, canAdjust } = useContext(Ctx);
-  const pendingReview = canAdjust && t.review === "Pending";
+  const pendingReview = canAdjust && reviewable(t);
   return <RowMenu items={[]} actions={[{ label: "View Transaction", icon: "fas fa-eye", onClick: () => view(t) },
     ...(pendingReview ? [{ label: "Approve", icon: "fas fa-check", onClick: () => review(t, "Approved") }, { label: "Reject", icon: "fas fa-times", onClick: () => review(t, "Rejected") }] : []), ...(canAdjust ? [{ label: "Add Adjustment", icon: "fas fa-sliders-h", onClick: () => adjust(t) }] : [])]} />;
 }
@@ -57,8 +59,8 @@ function DetailDialog({ t, canAdjust, onClose, onAdjust, onReview }: { t: TxnVie
   return (
     <Modal open onClose={onClose} size="lg" icon={<Icon name="fas fa-receipt" />} title={<span>Transaction <span className="font-mono">{t.code}</span> • {t.survey}</span>}
       footer={<>{t.reconCode && <Link href={`/finance/reconciliation?record=${t.reconCode}`} className="mr-auto inline-flex items-center text-xs font-semibold text-primary hover:text-gold"><Icon name="fas fa-balance-scale" className="mr-1" />Open Reconciliation</Link>}
-        <Button type="button" variant="light" onClick={onClose}>Close</Button>{canAdjust && <Button type="button" variant={t.review === "Pending" ? "light" : undefined} onClick={onAdjust}>Add Adjustment</Button>}
-        {canAdjust && t.review === "Pending" && <><Button type="button" variant="light" onClick={() => onReview("Rejected")}>Reject</Button><Button type="button" onClick={() => onReview("Approved")}>Approve</Button></>}</>}>
+        <Button type="button" variant="light" onClick={onClose}>Close</Button>{canAdjust && <Button type="button" variant={reviewable(t) ? "light" : undefined} onClick={onAdjust}>Add Adjustment</Button>}
+        {canAdjust && reviewable(t) && <><Button type="button" variant="light" onClick={() => onReview("Rejected")}>Reject</Button><Button type="button" onClick={() => onReview("Approved")}>Approve</Button></>}</>}>
       <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">{([["Survey", `${t.survey} • ${t.surveyName}`], ["Client", t.client], ["Supplier", t.supplier], ["Respondent", t.respondent]] as [string, string][])
         .map(([k, v]) => <div key={k} className="grid grid-cols-[90px_1fr]"><dt className="text-[#8d95a7]">{k}</dt><dd className="font-semibold text-primary">{v}</dd></div>)}</dl>
       <div className="mt-4 text-xs font-semibold text-primary">Money</div>

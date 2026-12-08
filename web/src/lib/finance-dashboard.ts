@@ -92,7 +92,7 @@ export async function loadFinanceDashboard(sp: Sp) {
     period, from, to, cur, closed, kpi, trend, byClient: byClient.map((c) => ({ ...c, recon: clientRecon(c.id), invoice: clientInv(c.id) })),
     bySupplier: bySupplier.map((s) => ({ ...s, payable: supPay(s.id), unpaid: unpaid(s.id) })),
     queue: [...visRecs].sort((x, y) => (x.status === "Discrepancy" ? 0 : 1) - (y.status === "Discrepancy" ? 0 : 1) || Number(y.stake) - Number(x.stake) || x.month.localeCompare(y.month)).slice(0, 8)
-      .map((r) => ({ ...r, survey: svCode.get(r.surveyId)?.code ?? "", surveyName: svCode.get(r.surveyId)?.name ?? "", client: clName.get(r.clientId) ?? "" })),
+      .map((r) => ({ ...r, survey: svCode.get(r.surveyId)?.code ?? (r.surveyId ? "" : "Partner studies"), surveyName: svCode.get(r.surveyId)?.name ?? "", client: clName.get(r.clientId) ?? "" })),
     billing, payStates, opts: { clients: cls.map((c) => ({ value: String(c.id), label: c.name })) },
   };
 }

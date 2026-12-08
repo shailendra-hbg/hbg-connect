@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { closeFinishedMonths } from "@/lib/month-close";
 
 /* supplier-payments.php: one payable per supplier per month. The approved part (completes on reconciled client
    records) can be scheduled once the supplier's invoice is in (HBG's own panel needs none); the rest waits on client
@@ -18,6 +19,7 @@ const addDays = (d: string, n: number) => ymd(new Date(Date.parse(`${d}T00:00:00
 export const isInternal = (type: string | null) => type === "HBG-Owned Panel";
 
 export async function loadPayables(sp: Sp = {}) {
+  await closeFinishedMonths();
   const today = ymd(new Date()), cur = today.slice(0, 7);
   const run = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as [Row[]])[0];
   const [pays, sups, lines, accr, hist] = await Promise.all([

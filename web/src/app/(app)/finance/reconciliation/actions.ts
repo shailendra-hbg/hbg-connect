@@ -2,9 +2,9 @@
 
 /* reconciliation.php actions: Enter Client File, Add Adjustment, Mark Reconciled, Change Owner, Approve / Reject Adjustment */
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db, financeAdjustments, financeHistory, reconLines, reconRecords } from "@/db";
+import { db, financeAdjustments, financeHistory, financeTransactions, reconLines, reconRecords } from "@/db";
 import { assertPermission } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { canDo } from "@/lib/permissions";
@@ -58,6 +58,11 @@ export async function recAction(kind: RecAct, recordId: number, f: RecInput): Pr
       if (r.status === "Reconciled") return { error: "The record is already reconciled." };
       if (r.blockers.length) return { error: `Cannot reconcile yet: ${r.blockers.join(" and ")}.` };
       await db.update(reconRecords).set({ status: "Reconciled", reconciledAt: now, reconciledBy: user.id }).where(eq(reconRecords.id, r.id));
+      /* a line the client accepted in full settles its pending completes; with rejections we cannot tell which ones */
+      for (const l of r.lines.filter((x) => x.appr === x.hbg)) {
+        await db.update(financeTransactions).set({ review: "Approved" }).where(and(eq(financeTransactions.review, "Pending"), eq(financeTransactions.surveyId, r.surveyId), eq(financeTransactions.clientId, r.clientId),
+          eq(financeTransactions.month, r.month), eq(financeTransactions.supplierId, l.supplierId), eq(financeTransactions.clientCpi, l.cpi), eq(financeTransactions.supplierCpi, l.scpi)));
+      }
       text = `Reconciled at ${usd(r.t.rev)} revenue and ${usd(r.t.cost)} cost${note ? `: ${note}` : ""}`;
     }
     if (kind === "assign") {
