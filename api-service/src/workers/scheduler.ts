@@ -6,14 +6,15 @@
 import type { FastifyBaseLogger } from "fastify";
 import { config } from "../config.js";
 import { exec, now, q } from "../db/pool.js";
-import { INNOVATEMR_CODE, OPNION_CODE, RFG_CODE } from "../db/migrate.js";
+import { INNOVATEMR_CODE, OPNION_CODE, RFG_CODE, TOLUNA_CODE } from "../db/migrate.js";
 import { syncRfg } from "../adapters/rfg/sync.js";
+import { syncToluna } from "../adapters/toluna/sync.js";
 import { syncOpnion } from "../adapters/opnion/sync.js";
 import { syncInnovateMR } from "../adapters/innovatemr/sync.js";
 import { sendSupplierPostbacks } from "./supplier-postbacks.js";
 
 type Job = { integrationCode: string; run: (queuedRunId?: number) => Promise<unknown> };
-export const JOBS: Record<string, Job> = { innovatemr: { integrationCode: INNOVATEMR_CODE, run: syncInnovateMR }, opnion: { integrationCode: OPNION_CODE, run: syncOpnion }, rfg: { integrationCode: RFG_CODE, run: syncRfg } };
+export const JOBS: Record<string, Job> = { innovatemr: { integrationCode: INNOVATEMR_CODE, run: syncInnovateMR }, opnion: { integrationCode: OPNION_CODE, run: syncOpnion }, rfg: { integrationCode: RFG_CODE, run: syncRfg }, toluna: { integrationCode: TOLUNA_CODE, run: syncToluna } };
 
 const busy = new Set<string>();
 

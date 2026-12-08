@@ -81,6 +81,15 @@ The admin creates a one-time ticket that is valid for 30 minutes and gets an ent
 - Return URL to give RFG: `https://<host>/return/rfg?trackId={params.trackId}&status={start.result}&revenue={payout}`, signed with `&security=` (`RFG_HASH_SECRET`). Confirm the parameter name, the key and the `{params.trackId}` echo with them.
 - Not built: their duplicate check (browser fingerprint), per-quota CPI, and server-side callbacks.
 
+## Toluna adapter (`src/adapters/toluna`)
+
+- `TOLUNA_MODE=mock` (default) needs no network. Their docs give no server names, so `sandbox` / `production` need every `TOLUNA_*` value in `.env`. Nothing has been run against Toluna yet.
+- A sync reads the open quotas of each panel; each quota is one partner survey. Only quotas asking age and gender are taken; re-contacts, device-restricted surveys and non-USD prices are skipped.
+- Each respondent is registered (member code = our PID) and gets their own invite link, so a supplier's link must carry `&dob=YYYY-MM-DD` and `&gender=`.
+- End pages to give Toluna, one per outcome: `https://<host>/return/toluna?status=1` (qualified), `2` (terminated), `3` (quota full), `4` (fraud). They add our `trackId` and `&encValue=`.
+- Notification URL for completes and terminates: `POST https://<host>/postbacks/toluna` (JSON), with `EncryptedValue` turned on. It signs only survey, wave and member, so it must also match the session.
+- Not built: quota status and survey closed notifications (the sync covers them), other questions, recontacts, XML.
+
 ## Tables
 
 `partner_surveys`, `partner_sync_runs`, `partner_postbacks`. They are created by `src/db/migrate.ts`.

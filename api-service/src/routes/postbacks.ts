@@ -5,15 +5,25 @@
 import type { FastifyInstance } from "fastify";
 import { config } from "../config.js";
 import { exec, now } from "../db/pool.js";
-import { INNOVATEMR_CODE, integrationId } from "../db/migrate.js";
+import { INNOVATEMR_CODE, TOLUNA_CODE, integrationId } from "../db/migrate.js";
 import { STATUS_MAP } from "../adapters/innovatemr/types.js";
 import { checkUrl } from "../lib/signature.js";
 import { logCall } from "../lib/api-log.js";
 import { findSession, recordOutcome, type Outcome } from "../engine/session.js";
+import { tolunaNotification } from "../adapters/toluna/notification.js";
 
 type PostbackQuery = { token?: string; pid?: string; status?: string; revenue?: string; surveyId?: string; trackId?: string; hash?: string };
 
 export async function postbackRoutes(app: FastifyInstance) {
+  /* Toluna member status notifications (completes and terminates), JSON */
+  app.post<{ Body: Record<string, unknown> | undefined }>("/postbacks/toluna", async (req, reply) => {
+    const started = Date.now();
+    const intId = await integrationId(TOLUNA_CODE);
+    const res = await tolunaNotification(intId, req.body ?? {}, req.ip);
+    await logCall({ integrationId: intId, endpoint: "inbound:/postbacks/toluna", method: "POST", statusCode: res.code, latencyMs: Date.now() - started, errorType: res.error });
+    return reply.code(res.code).send(res.body);
+  });
+
   app.get<{ Querystring: PostbackQuery }>("/postbacks/innovatemr", async (req, reply) => {
     const started = Date.now();
     const intId = await integrationId(INNOVATEMR_CODE);
