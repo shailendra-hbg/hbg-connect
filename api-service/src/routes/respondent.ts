@@ -152,7 +152,8 @@ export async function respondentRoutes(app: FastifyInstance) {
      Research For Good, one URL, &security= last: https://<host>/return/rfg?trackId={params.trackId}&status={start.result}&revenue={payout}
      Toluna, one end page per outcome with the status fixed, they add our trackId and &encValue=: https://<host>/return/toluna?status=1 (2, 3, 4) */
   app.get<{ Params: { partner: string }; Querystring: { trackId?: string; status?: string; revenue?: string } }>("/return/:partner", async (req, reply) => {
-    const key = req.params.partner;
+    /* Elicit Research is on the Opnion platform and may use its own name in the links; the hash is checked on the URL as sent */
+    const key = req.params.partner === "elicit" ? "opnion" : req.params.partner;
     if (!isPartner(key)) return reply.code(404).send({ error: "not_found" });
     const sig = PARTNERS[key].check(`${baseUrl(req)}${req.url}`);
     if (sig === "invalid" || sig === "missing") return page(reply, 403, "Link error", "<h1>We could not verify this link</h1><p>Please go back to the site you came from.</p>");
