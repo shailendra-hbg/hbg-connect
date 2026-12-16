@@ -91,7 +91,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const exportRows = [
     ["Metric", "Value"],
-    ["Period", PERIODS.find(([p]) => p === filters.period)![1]],
+    ["Period", PERIODS.find(([p]) => p === filters.period)?.[1] ?? `${filters.from} to ${filters.to}`],
     ["Active Integrations", String(k.active)], ["Healthy Integrations", String(k.healthy)], ["Degraded Integrations", String(k.degraded)], ["Failed Integrations", String(k.failed)],
     ["Total API Requests", String(k.requests)], ["Error Rate %", k.errorRate.toFixed(2)], ["P95 Latency ms", String(k.p95)],
     ["Authentication Failures", String(k.authFailures)], ["Mapping Errors", String(k.mappingErrors)], ["Failed Webhooks", String(k.failedHooks)],

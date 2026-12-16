@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { db, alerts, apiLogs, clients, integrations, settings, suppliers, webhooks } from "@/db";
 import { percentile } from "@/lib/metrics";
+import { routeOf } from "@/lib/utils";
 import { CUSTOM, customRange } from "@/lib/date-range";
 
 /* integration-health.php: API Integration Health for the selected integration / type / environment / health and
@@ -51,7 +52,8 @@ export async function loadIntegrationHealth(sp: Sp) {
   const buckets = new Map<number, typeof logs>();
   for (const l of logs) {
     const key = hourly ? Math.floor(l.createdAt.getTime() / bucketMs) * bucketMs : new Date(l.createdAt).setHours(0, 0, 0, 0);
-    buckets.set(key, [...(buckets.get(key) ?? []), l]);
+    const a = buckets.get(key);
+    if (a) a.push(l); else buckets.set(key, [l]);
   }
   const lastKey = Math.max(first, ...buckets.keys());
   const trend: { label: string; requests: number; failed: number; avg: number; p95: number }[] = [];
@@ -82,8 +84,8 @@ export async function loadIntegrationHealth(sp: Sp) {
 
   const epMap = new Map<string, { integrationId: number; code: string; endpoint: string; method: string; rows: typeof logs }>();
   for (const l of logs) {
-    const k = `${l.integrationId}|${l.method}|${l.endpoint}`;
-    const e = epMap.get(k) ?? { integrationId: l.integrationId, code: list.find(({ i }) => i.id === l.integrationId)!.i.code, endpoint: l.endpoint, method: l.method, rows: [] };
+    const route = routeOf(l.endpoint), k = `${l.integrationId}|${l.method}|${route}`;
+    const e = epMap.get(k) ?? { integrationId: l.integrationId, code: list.find(({ i }) => i.id === l.integrationId)!.i.code, endpoint: route, method: l.method, rows: [] };
     e.rows.push(l);
     epMap.set(k, e);
   }

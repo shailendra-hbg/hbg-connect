@@ -62,6 +62,7 @@ The admin creates a one-time ticket that is valid for 30 minutes and gets an ent
 - `sandbox` / `production`: calls `stagediysamplingapi.innovatesample.com/api/v2` or `supplier.innovatemr.net/api/v2` with `INNOVATEMR_TOKEN`. 5xx, 429 and timeouts are retried twice.
 - A sync calls `getAllocatedSurveys`, then `getSurveyTargeting` for each survey and `getQuotaForSurvey` when `isQuota` is set. It upserts `partner_surveys` and marks surveys that are no longer allocated as closed. Each run is written to `partner_sync_runs` and updates the integration's health.
 - Every partner call is written to `api_logs`, so it shows on the admin's API Activity, Errors and Latency screens.
+- Old `api_logs` rows are deleted at start and every hour: real calls after API Settings → **Keep API logs (days)** (90 by default), mock calls after one day.
 - Postback status codes map to HBG outcomes: 1 complete; 2 and 5 terminate; 3 and 7 quota_full; 4 and 8 security; 0 and 6 drop.
 - The worker runs inside the server every `SYNC_INTERVAL_MIN` minutes (0 turns it off). Every 30 seconds it also picks up runs queued from the admin app's **Partner Inventory → Sync Now** button (`partner_sync_runs.outcome = 'queued'`). A run left `running` by a crash is marked failed on the next start.
 

@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import { percentile } from "@/lib/metrics";
 import { flat, type SP } from "@/lib/query";
 import { CUSTOM, customRange, rangeLabel } from "@/lib/date-range";
-import { cn, fmt } from "@/lib/utils";
+import { cn, fmt, routeOf } from "@/lib/utils";
 import { Card, CardHeader } from "@/components/ui/card";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { StatusBadge } from "@/components/ui/badge";
@@ -95,7 +95,6 @@ export default async function ClientUsage({ params, searchParams }: { params: Pr
   const used = limit ? (monthTotal / limit) * 100 : 0;
 
   /* endpoints: ids in the path (/getSurveyTargeting/4665209, /surveys/SUR-000001) are grouped as one endpoint */
-  const routeOf = (p: string) => p.split("?")[0].replace(/\/(\d+|[A-Z]{2,4}-\d{3,}|[0-9a-f]{16,}|[0-9a-f-]{36})(?=\/|$)/gi, "/{id}");
   const eps = new Map<string, { endpoint: string; method: string; n: number; bad: number; lat: number[] }>();
   for (const l of logs) {
     const route = routeOf(l.endpoint), k = `${l.method} ${route}`;

@@ -73,11 +73,11 @@ export default async function JourneyPage({ params }: { params: Promise<{ code: 
       <Card className="mb-4">
         <CardHeader title="Journey Timeline" description="Routing at entry, then the client survey, status processing and the supplier return" icon={<Icon name="fas fa-stream" />} />
         <ol className="px-4 pb-4">{j.timeline.map((e, i) => (
-          <li key={i} className="grid grid-cols-[150px_20px_130px_1fr] gap-2 border-l-0 py-1.5 text-xs">
+          <li key={i} className="grid grid-cols-[64px_16px_84px_minmax(0,1fr)] gap-2 sm:grid-cols-[150px_20px_130px_1fr] border-l-0 py-1.5 text-xs">
             <span className="text-[#8d95a7]">{i === 0 ? when(e.at) : gap(j.timeline[i - 1].at, e.at)}</span>
             <Icon name={e.res === "ok" ? "fas fa-check-circle text-[#2a9d88]" : e.res === "fail" || e.res === "out" ? "fas fa-times-circle text-[#d9534f]" : "fas fa-circle text-[#adb5bd]"} className="mt-0.5" />
             <span className="font-semibold text-[#4b5468]">{e.stage}</span>
-            <span className="text-[#4b5468]">{e.text}{e.rule && <span className={`block ${sub}`}>{e.rule}</span>}{e.by && <span className={`block ${sub}`}>by {e.by}</span>}</span>
+            <span className="text-[#4b5468] [overflow-wrap:anywhere]">{e.text}{e.rule && <span className={`block ${sub}`}>{e.rule}</span>}{e.by && <span className={`block ${sub}`}>by {e.by}</span>}</span>
           </li>))}</ol>
       </Card>
 
