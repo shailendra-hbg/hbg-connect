@@ -226,7 +226,7 @@ CREATE TABLE `api_logs` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `apilog_created_idx` (`created_at`),
-  KEY `apilog_int_idx` (`integration_id`,`created_at`)
+  KEY `apilog_int_idx` (`integration_id`,`created_at`,`status_code`,`latency_ms`,`error_type`,`endpoint`,`method`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `audit_logs`;

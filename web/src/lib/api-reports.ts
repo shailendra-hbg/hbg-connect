@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { percentile } from "@/lib/metrics";
+import { binPercentile, binTotal, groupBy } from "@/lib/histogram";
 import { endpointName } from "@/lib/api-latency";
 
 /* api-reports.php: calls, failures, latency and health per demand and supply integration for today, 7 or 30 days,
@@ -28,26 +28,44 @@ export async function loadApiReports(sp: Sp = {}) {
   const lastAt = last ? new Date(String(last).replace(" ", "T") + "Z") : new Date();
   const end = new Date(Math.min(Date.now(), lastAt.getTime() + 60_000)), stale = Date.now() - lastAt.getTime() > DAY;
   const n = Number(period), start = new Date(end.getTime() - n * DAY), pStart = new Date(start.getTime() - n * DAY);
-  const logs = (await run(sql`SELECT integration_id, endpoint, method, status_code, latency_ms, error_type, retry_count, correlation_id, created_at FROM api_logs WHERE created_at >= ${pStart} AND created_at < ${end}`))
-    .map((l) => ({ id: Number(l.integration_id), endpoint: String(l.endpoint), method: String(l.method), code: Number(l.status_code), ms: Number(l.latency_ms), type: l.error_type ? String(l.error_type) : null, retries: Number(l.retry_count ?? 0), corr: String(l.correlation_id ?? ""), at: new Date(String(l.created_at).replace(" ", "T") + "Z") }));
-  type Log = (typeof logs)[number];
-  const cur = logs.filter((l) => l.at >= start), prev = logs.filter((l) => l.at < start);
-  const stats = (xs: Log[]): Calls => { const fail = xs.filter((l) => l.code >= 400).length, ms = xs.map((l) => l.ms); return { calls: xs.length, fail, rate: xs.length ? (fail / xs.length) * 100 : 0, p50: ms.length ? percentile(ms, 50) : 0, p95: ms.length ? percentile(ms, 95) : 0 }; };
+  const when = (v: unknown) => new Date(String(v).replace(" ", "T") + "Z");
+  /* created_at is UTC, and a raw Date parameter would be sent as server-local time */
+  const utc = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
+  /* counted in SQL so a busy log table never has to be loaded row by row */
+  const inCur = sql`created_at >= ${utc(start)} AND created_at < ${utc(end)}`;
+  const n1 = n === 1;
+  const [curRows, prevRows, okRows, failRows, dayRows] = await Promise.all([
+    run(sql`SELECT integration_id, method, endpoint, latency_ms AS ms, COUNT(*) AS n, SUM(status_code >= 400) AS fail FROM api_logs WHERE ${inCur} GROUP BY integration_id, method, endpoint, latency_ms`),
+    run(sql`SELECT integration_id, latency_ms AS ms, COUNT(*) AS n, SUM(status_code >= 400) AS fail FROM api_logs WHERE created_at >= ${utc(pStart)} AND created_at < ${utc(start)} GROUP BY integration_id, latency_ms`),
+    run(sql`SELECT integration_id, MAX(created_at) AS at FROM api_logs WHERE ${inCur} AND status_code < 400 GROUP BY integration_id`),
+    run(sql`SELECT integration_id, method, endpoint, status_code, error_type, COUNT(*) AS n, MAX(created_at) AS last FROM api_logs WHERE ${inCur} AND status_code >= 400 GROUP BY integration_id, method, endpoint, status_code, error_type`),
+    run(sql`SELECT integration_id, DATE_FORMAT(created_at, '%Y-%m-%d') AS d, latency_ms AS ms, COUNT(*) AS n, SUM(status_code >= 400) AS fail FROM api_logs
+      WHERE created_at >= ${utc(n1 ? new Date(end.getTime() - 7 * DAY) : start)} AND created_at < ${utc(end)} GROUP BY integration_id, d, latency_ms`),
+  ]);
+  const toBin = (r: Row) => ({ id: Number(r.integration_id), ms: Number(r.ms), n: Number(r.n), fail: Number(r.fail ?? 0), endpoint: String(r.endpoint), method: String(r.method), day: String(r.d) });
+  const cur = curRows.map(toBin), prev = prevRows.map(toBin), perDay = dayRows.map(toBin);
+  type Bin = (typeof cur)[number];
+  const failed = failRows.map((r) => ({ id: Number(r.integration_id), endpoint: String(r.endpoint), method: String(r.method), type: failType(Number(r.status_code), r.error_type ? String(r.error_type) : null), n: Number(r.n), last: when(r.last) }));
+  const stats = (xs: Bin[]): Calls => { const calls = binTotal(xs), fail = xs.reduce((s, x) => s + x.fail, 0); return { calls, fail, rate: calls ? (fail / calls) * 100 : 0, p50: binPercentile(xs, 50), p95: binPercentile(xs, 95) }; };
+  const curBy = groupBy(cur, (l) => String(l.id)), prevBy = groupBy(prev, (l) => String(l.id));
+  const recentFails = new Map(await Promise.all(ints.map(async (i) => [Number(i.id), await run(sql`SELECT endpoint, method, status_code, latency_ms, error_type, retry_count, correlation_id, created_at FROM api_logs
+    WHERE integration_id = ${Number(i.id)} AND ${inCur} AND status_code >= 400 ORDER BY created_at DESC LIMIT 15`)] as const)));
   const dir = (t: unknown) => (String(t) === "supply" ? "Supply" : "Demand");
   const healthOf = (h: unknown, status: unknown) => (String(status) === "disabled" || String(h) === "not monitored" ? "Disabled" : String(h).charAt(0).toUpperCase() + String(h).slice(1));
 
   const all = ints.map((i) => {
-    const id = Number(i.id), mine = cur.filter((l) => l.id === id), before = prev.filter((l) => l.id === id);
-    const ok = mine.filter((l) => l.code < 400).sort((a, b) => b.at.getTime() - a.at.getTime())[0];
-    const endpoints = [...new Set(mine.map((l) => `${l.method} ${l.endpoint}`))].map((k) => {
-      const xs = mine.filter((l) => `${l.method} ${l.endpoint}` === k), cfg = eps.find((e) => Number(e.integration_id) === id && `${e.method} ${e.path}` === k);
+    const id = Number(i.id), mine = curBy.get(String(id)) ?? [], before = prevBy.get(String(id)) ?? [];
+    const okAt = okRows.find((l) => Number(l.integration_id) === id)?.at;
+    const endpoints = [...groupBy(mine, (l) => `${l.method} ${l.endpoint}`)].map(([k, xs]) => {
+      const cfg = eps.find((e) => Number(e.integration_id) === id && `${e.method} ${e.path}` === k);
       return { key: k, name: cfg ? String(cfg.name) : endpointName(xs[0].endpoint), method: xs[0].method, path: xs[0].endpoint, ...stats(xs), timeout: cfg ? Number(cfg.timeout_sec) : null, rateLimit: cfg ? Number(cfg.rate_limit_per_min) : null };
     }).sort((a, b) => b.calls - a.calls);
+    const a = stats(mine);
     return {
       id, code: String(i.code), name: String(i.name), dir: dir(i.type), partner: String(i.client ?? i.supplier ?? "—"), env: String(i.environment ?? ""), version: String(i.api_version ?? ""), auth: String(i.auth_type ?? ""),
-      owner: String(i.owner ?? "—"), baseUrl: String(i.base_url ?? ""), health: healthOf(i.health, i.status), a: stats(mine), b: stats(before), uptime: mine.length ? ((mine.length - mine.filter((l) => l.code >= 400).length) / mine.length) * 100 : null,
-      lastOk: ok ? ok.at.toISOString() : "", endpoints,
-      failures: mine.filter((l) => l.code >= 400).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 15).map((l) => ({ at: l.at.toISOString(), endpoint: l.endpoint, method: l.method, type: failType(l.code, l.type), code: l.code, ms: l.ms, retries: l.retries, corr: l.corr })),
+      owner: String(i.owner ?? "—"), baseUrl: String(i.base_url ?? ""), health: healthOf(i.health, i.status), a, b: stats(before), uptime: a.calls ? ((a.calls - a.fail) / a.calls) * 100 : null,
+      lastOk: okAt ? when(okAt).toISOString() : "", endpoints,
+      failures: (recentFails.get(id) ?? []).map((l) => ({ at: when(l.created_at).toISOString(), endpoint: String(l.endpoint), method: String(l.method), type: failType(Number(l.status_code), l.error_type ? String(l.error_type) : null), code: Number(l.status_code), ms: Number(l.latency_ms), retries: Number(l.retry_count ?? 0), corr: String(l.correlation_id ?? "") })),
     };
   });
   const rows = all.filter((i) => (!sp.dir || i.dir === sp.dir) && (!sp.integration || i.id === Number(sp.integration)));
@@ -57,20 +75,18 @@ export async function loadApiReports(sp: Sp = {}) {
   /* by day: calls and failure rate; median and 95th percentile latency (the last 7 days when the period is today) */
   const dayN = n === 1 ? 7 : n, dEnd = new Date(end), days: string[] = [];
   for (let k = dayN - 1; k >= 0; k--) days.push(new Date(dEnd.getTime() - k * DAY).toISOString().slice(0, 10));
-  const daySrc = n === 1 ? logs.concat() : mineCur;
-  const extra = n === 1 ? (await run(sql`SELECT integration_id, status_code, latency_ms, created_at FROM api_logs WHERE created_at >= ${new Date(end.getTime() - 7 * DAY)} AND created_at < ${end}`)).map((l) => ({ id: Number(l.integration_id), code: Number(l.status_code), ms: Number(l.latency_ms), day: new Date(String(l.created_at).replace(" ", "T") + "Z").toISOString().slice(0, 10) })).filter((l) => ids.has(l.id)) : null;
+  const dayBy = groupBy(perDay.filter((l) => ids.has(l.id)), (l) => l.day);
   const byDay = days.map((d) => {
-    const xs = extra ? extra.filter((l) => l.day === d) : daySrc.filter((l) => l.at.toISOString().slice(0, 10) === d), ms = xs.map((l) => l.ms), fail = xs.filter((l) => l.code >= 400).length;
-    return { label: new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }), calls: xs.length, rate: xs.length ? +((fail / xs.length) * 100).toFixed(2) : 0, p50: ms.length ? Math.round(percentile(ms, 50)) : 0, p95: ms.length ? Math.round(percentile(ms, 95)) : 0 };
+    const x = stats(dayBy.get(d) ?? []);
+    return { label: new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }), calls: x.calls, rate: +x.rate.toFixed(2), p50: Math.round(x.p50), p95: Math.round(x.p95) };
   });
 
   /* failures by type */
-  const fails = mineCur.filter((l) => l.code >= 400), types = new Map<string, Log[]>();
-  for (const l of fails) { const t = failType(l.code, l.type), a = types.get(t); if (a) a.push(l); else types.set(t, [l]); }
-  const top = <T,>(xs: T[], key: (x: T) => string) => { const m = new Map<string, number>(); xs.forEach((x) => m.set(key(x), (m.get(key(x)) ?? 0) + 1)); return [...m.entries()].sort((a, b) => b[1] - a[1])[0]; };
-  const byType = [...types.entries()].map(([type, xs]) => {
-    const ti = top(xs, (l) => String(l.id)), te = top(xs, (l) => `${l.method} ${l.endpoint}`), integ = all.find((i) => i.id === Number(ti[0]));
-    return { type, count: xs.length, share: fails.length ? (xs.length / fails.length) * 100 : 0, integration: integ?.name ?? "—", integrationCount: ti[1], endpoint: te[0], last: xs.reduce((m, l) => (l.at > m ? l.at : m), xs[0].at).toISOString() };
+  const fails = failed.filter((l) => ids.has(l.id)), failTotal = binTotal(fails);
+  const top = (xs: typeof fails, key: (x: (typeof fails)[number]) => string) => [...groupBy(xs, key)].map(([k, g]) => [k, binTotal(g)] as const).sort((a, b) => b[1] - a[1])[0];
+  const byType = [...groupBy(fails, (l) => l.type)].map(([type, xs]) => {
+    const ti = top(xs, (l) => String(l.id)), te = top(xs, (l) => `${l.method} ${l.endpoint}`), integ = all.find((i) => i.id === Number(ti[0])), count = binTotal(xs);
+    return { type, count, share: failTotal ? (count / failTotal) * 100 : 0, integration: integ?.name ?? "—", integrationCount: ti[1], endpoint: te[0], last: xs.reduce((m, l) => (l.last > m ? l.last : m), xs[0].last).toISOString() };
   }).sort((a, b) => b.count - a.count);
 
   const label = n === 1 ? "Last 24 hours" : `Last ${n} days`;
