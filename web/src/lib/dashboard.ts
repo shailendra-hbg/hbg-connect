@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lt, ne, sql, type SQL } from "drizzle-orm";
 import { db, alerts, apiLogs, clients, fieldMappings, integrations, suppliers, users, webhooks } from "@/db";
+import { CUSTOM, customRange } from "@/lib/date-range";
 import { percentile } from "@/lib/metrics";
 
 /* Everything dashboard.php shows, computed from the live tables for the filter row. */
@@ -8,17 +9,18 @@ import { percentile } from "@/lib/metrics";
 export const PERIODS = [
   ["today", "Today"], ["yesterday", "Yesterday"], ["7d", "Last 7 Days"], ["month", "This Month"], ["lastmonth", "Last Month"],
 ] as const;
-export type Period = (typeof PERIODS)[number][0];
+export type Period = (typeof PERIODS)[number][0] | typeof CUSTOM;
 
-export type DashboardFilters = { period: Period; partner?: string; type?: string; env?: string; status?: string; endpoint?: string };
+export type DashboardFilters = { period: Period; partner?: string; type?: string; env?: string; status?: string; endpoint?: string; from?: string; to?: string };
 
 export function readFilters(sp: Record<string, string | undefined>): DashboardFilters {
-  const period = (PERIODS.some(([k]) => k === sp.period) ? sp.period : "today") as Period;
-  return { period, partner: sp.partner || undefined, type: sp.type || undefined, env: sp.env || undefined, status: sp.status || undefined, endpoint: sp.endpoint || undefined };
+  const custom = sp.period === CUSTOM ? customRange(sp.from, sp.to) : null;
+  const period = (custom ? CUSTOM : PERIODS.some(([k]) => k === sp.period) ? sp.period : "today") as Period;
+  return { period, from: custom?.from, to: custom?.to, partner: sp.partner || undefined, type: sp.type || undefined, env: sp.env || undefined, status: sp.status || undefined, endpoint: sp.endpoint || undefined };
 }
 
 /** [start, end) of the selected period and of the equally long window just before it */
-function windowOf(period: Period, now = new Date()) {
+function windowOf({ period, from, to }: DashboardFilters, now = new Date()) {
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const DAY = 86400000;
   let start: Date, end: Date;
@@ -27,6 +29,7 @@ function windowOf(period: Period, now = new Date()) {
     case "7d": start = new Date(now.getTime() - 7 * DAY); end = now; break;
     case "month": start = new Date(now.getFullYear(), now.getMonth(), 1); end = now; break;
     case "lastmonth": start = new Date(now.getFullYear(), now.getMonth() - 1, 1); end = new Date(now.getFullYear(), now.getMonth(), 1); break;
+    case CUSTOM: { const r = customRange(from, to)!; start = r.start; end = r.end < now ? r.end : now; break; }
     default: start = day; end = now;
   }
   const len = Math.max(end.getTime() - start.getTime(), 3600000);
@@ -47,7 +50,7 @@ function isoWeek(d: Date) {
 }
 
 export async function dashboardData(f: DashboardFilters) {
-  const { start, end, prevStart } = windowOf(f.period);
+  const { start, end, prevStart } = windowOf(f);
 
   /* integrations in scope (partner / type / environment / health filters) */
   const partner = sql<string>`coalesce(${clients.name}, ${suppliers.name})`;
@@ -137,7 +140,7 @@ export async function dashboardData(f: DashboardFilters) {
       const errors = rs.reduce((s, r) => s + Number(r.errors), 0);
       return { label: label(k), demand, supply, errorRate: demand + supply ? (errors / (demand + supply)) * 100 : 0 };
     });
-  const dayKeys = Array.from({ length: 14 }, (_, i) => new Date(end.getTime() - (13 - i) * 86400000).toLocaleDateString("en-CA"));
+  const dayKeys = Array.from({ length: 14 }, (_, i) => new Date(end.getTime() - 1 - (13 - i) * 86400000).toLocaleDateString("en-CA"));
   const daily = grouped(dailyRows.map((r) => ({ ...r, k: String(r.k).slice(0, 10) })), dayKeys, (k) => k.slice(5).replace("-", "/"));
   const weekKeys = [...new Set(weeklyRows.map((r) => String(r.k)))].sort();
   const weekly = grouped(weeklyRows, weekKeys, (k) => `W${k.slice(4)}`);
@@ -145,7 +148,7 @@ export async function dashboardData(f: DashboardFilters) {
   /* latency percentiles per day / ISO week from the raw latencies */
   const latencyBy = (bucket: (d: Date) => string, keys: string[], label: (k: string) => string, rows: { createdAt: Date; latencyMs: number }[]) => {
     const m = new Map<string, number[]>();
-    for (const l of rows) { const k = bucket(l.createdAt); m.set(k, [...(m.get(k) ?? []), l.latencyMs]); }
+    for (const l of rows) { const k = bucket(l.createdAt), a = m.get(k); if (a) a.push(l.latencyMs); else m.set(k, [l.latencyMs]); }
     return keys.map((k) => ({ label: label(k), p50: percentile(m.get(k) ?? [], 50), p95: percentile(m.get(k) ?? [], 95) }));
   };
   const latency = {

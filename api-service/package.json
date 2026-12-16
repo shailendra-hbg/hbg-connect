@@ -12,7 +12,7 @@
     "sync:opnion": "tsx src/workers/run-sync.ts opnion",
     "sync:rfg": "tsx src/workers/run-sync.ts rfg",
     "sync:toluna": "tsx src/workers/run-sync.ts toluna",
-    "test": "tsx src/adapters/opnion/signature.test.ts && tsx src/adapters/rfg/signature.test.ts && tsx src/adapters/toluna/toluna.test.ts",
+    "test": "tsx src/adapters/opnion/signature.test.ts && tsx src/adapters/rfg/signature.test.ts && tsx src/adapters/toluna/toluna.test.ts && tsx src/workers/retention.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

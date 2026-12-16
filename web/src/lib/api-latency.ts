@@ -2,6 +2,7 @@ import "server-only";
 import { and, avg, gte, inArray, lt } from "drizzle-orm";
 import { db, apiLogs, integrations, settings } from "@/db";
 import { percentile } from "@/lib/metrics";
+import { routeOf } from "@/lib/utils";
 import { healthWindow } from "@/lib/integration-health";
 
 /* api-latency.php: API response-time monitoring for the selected integration / type / environment / latency status and period */
@@ -12,7 +13,7 @@ const DAY = 86_400_000;
 const ENDPOINT_NAMES: Record<string, string> = {
   "/entry": "Respondent Entry", "/surveys": "Survey List", "/quotas": "Quota Availability", "/feasibility": "Feasibility Check", "/opportunities": "Survey Opportunities", "/postback": "Postback Delivery",
 };
-export const endpointName = (p: string) => ENDPOINT_NAMES[p] ?? p.replace(/^\/+/, "").split(/[/_-]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+export const endpointName = (p: string) => ENDPOINT_NAMES[p] ?? p.replace(/\/\{id\}/g, "").replace(/^\/+/, "").split(/[/_-]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 
 export async function loadApiLatency(sp: Sp) {
   const { start, end, hourly } = healthWindow(sp);
@@ -40,7 +41,7 @@ export async function loadApiLatency(sp: Sp) {
   const bucketMs = hourly ? 3_600_000 : DAY;
   const keyOf = (d: Date) => (hourly ? Math.floor(d.getTime() / bucketMs) * bucketMs : new Date(d).setHours(0, 0, 0, 0));
   const buckets = new Map<number, number[]>();
-  for (const l of logs) buckets.set(keyOf(l.at), [...(buckets.get(keyOf(l.at)) ?? []), l.ms]);
+  for (const l of logs) { const k = keyOf(l.at), a = buckets.get(k); if (a) a.push(l.ms); else buckets.set(k, [l.ms]); }
   const first = keyOf(start), last = Math.max(first, ...buckets.keys());
   const trend: { label: string; avg: number; p95: number; p99: number }[] = [];
   for (let t = first; t <= last; t += bucketMs) {
@@ -56,7 +57,7 @@ export async function loadApiLatency(sp: Sp) {
     .filter((c) => c.n).sort((a, b) => b.p95 - a.p95);
 
   const ep = new Map<string, { integrationId: number; endpoint: string; xs: number[] }>();
-  for (const l of logs) { const k = `${l.integrationId}|${l.endpoint}`; const e = ep.get(k) ?? { integrationId: l.integrationId, endpoint: l.endpoint, xs: [] }; e.xs.push(l.ms); ep.set(k, e); }
+  for (const l of logs) { const route = routeOf(l.endpoint), k = `${l.integrationId}|${route}`; const e = ep.get(k) ?? { integrationId: l.integrationId, endpoint: route, xs: [] }; e.xs.push(l.ms); ep.set(k, e); }
   const allEndpoints = [...ep.entries()].map(([key, e]) => {
     const i = names.get(e.integrationId)!, a = mean(e.xs)!;
     return { key, integrationId: e.integrationId, name: endpointName(e.endpoint), endpoint: e.endpoint, code: i.code, integration: i.name, type: i.type, environment: i.environment, requests: e.xs.length,

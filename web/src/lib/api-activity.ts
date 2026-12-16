@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, eq, gte, inArray, lt, type SQL } from "drizzle-orm";
 import { db, apiLogs, integrations } from "@/db";
 import { percentile } from "@/lib/metrics";
+import { routeOf } from "@/lib/utils";
 import { healthWindow } from "@/lib/integration-health";
 
 /* api-activity.php: API request / response activity for the selected integration, type, method, status class and period */
@@ -60,8 +61,8 @@ export async function loadApiActivity(sp: Sp) {
 
   const ep = new Map<string, { endpoint: string; integration: string; method: string; requests: number; success: number; lat: number; last: Date }>();
   for (const l of logs) {
-    const k = `${l.integrationId}|${l.method}|${l.endpoint}`;
-    const e = ep.get(k) ?? { endpoint: l.endpoint, integration: names.get(l.integrationId)?.code ?? "", method: l.method, requests: 0, success: 0, lat: 0, last: l.createdAt };
+    const route = routeOf(l.endpoint), k = `${l.integrationId}|${l.method}|${route}`;
+    const e = ep.get(k) ?? { endpoint: route, integration: names.get(l.integrationId)?.code ?? "", method: l.method, requests: 0, success: 0, lat: 0, last: l.createdAt };
     e.requests++; e.lat += l.latencyMs; if (ok(l)) e.success++; if (l.createdAt > e.last) e.last = l.createdAt;
     ep.set(k, e);
   }

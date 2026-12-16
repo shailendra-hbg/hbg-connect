@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { requirePermission } from "@/lib/auth";
 import { canDo } from "@/lib/permissions";
-import { loadPartnerInventory } from "@/lib/partner-inventory";
+import { flat, type SP } from "@/lib/query";
+import { loadPartnerInventory, PAGE_SIZES } from "@/lib/partner-inventory";
 import { PageHeader } from "@/components/page-header";
 import { StatCard } from "@/components/stat-card";
 import { Card, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
 import { PagedTable } from "@/components/client-pagination";
+import { Pagination } from "@/components/pagination";
+import { Table } from "@/components/ui/table";
 import { FilterBar } from "@/components/filter-bar";
 import Link from "next/link";
 import { SurveyDetailButton, SyncNowButton, TestEntryButton } from "./inventory-ui";
@@ -28,11 +31,17 @@ const money = (v: number | null) => (v == null ? "—" : `$${v.toFixed(2)}`);
 const OUTCOME: Record<string, string> = { success: "active", partial: "warning", failed: "failed", queued: "pending", running: "testing" };
 const POSTBACK: Record<string, string> = { complete: "active", terminate: "closed", quota_full: "paused", security: "failed", drop: "draft" };
 
+/* only the page on screen is sent: these tables grow with every sync */
+const Rows = ({ heads, empty, children }: { heads: string[]; empty: string; children: React.ReactNode[] }) => (
+  <Table><thead><tr className="bg-[#f7f9fc]">{heads.map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>
+    <tbody>{children.length ? children : <tr><td colSpan={heads.length} className="text-center">{empty}</td></tr>}</tbody></Table>
+);
+
 /* Live survey inventory pulled from demand partners by the API service, its sync runs and the partners' status postbacks */
-export default async function PartnerInventory({ searchParams }: { searchParams: Promise<{ partner?: string }> }) {
+export default async function PartnerInventory({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requirePermission("integrations");
-  const partner = Number((await searchParams).partner) || undefined;
-  const d = await loadPartnerInventory(partner);
+  const sp = flat(await searchParams), partner = Number(sp.partner) || undefined;
+  const d = await loadPartnerInventory(partner, { surveys: sp.page, runs: sp.runs, postbacks: sp.postbacks });
   const canSync = canDo(user.permissions, "API.Integration.Edit");
   const crumbs = [{ label: "API Integrations", href: "/integrations" }, { label: "Partner Inventory" }];
   const description = "Surveys our demand partners have allocated to us, pulled by the API service with their targeting and quotas.";
@@ -53,7 +62,7 @@ export default async function PartnerInventory({ searchParams }: { searchParams:
     <>
       <PageHeader title="Partner Inventory" crumbs={crumbs} description={description}
         actions={canSync && <div className="flex flex-wrap gap-1.5">
-          <TestEntryButton suppliers={d.suppliers} countries={d.countries} surveys={d.list.filter((x) => x.status === "live").map((x) => ({ id: x.id, name: `${x.name} (#${x.externalId})`, country: x.countryCode }))} />
+          <TestEntryButton suppliers={d.suppliers} countries={d.countries} surveys={d.liveSurveys} />
           <SyncNowButton partners={d.integrations.filter((i) => !partner || i.id === partner)} busy={d.queued} />
         </div>} />
 
@@ -69,9 +78,8 @@ export default async function PartnerInventory({ searchParams }: { searchParams:
         <CardHeader title="Survey Inventory" description="Live surveys first. A survey is closed when the partner stops allocating it to us." icon={<Icon name="fas fa-list" />} />
         <FilterBar search={false} filters={[{ name: "partner", label: "Partner", placeholder: "All Partners", options: d.integrations.map((i) => ({ value: String(i.id), label: i.name })) }]} />
         <div className="overflow-x-auto">
-          <PagedTable key={partner ?? "all"} colSpan={9} entity="surveys" pageSize={10} empty="No partner surveys yet. Run a sync."
-            head={<thead><tr className="bg-[#f7f9fc]">{["Survey", "Market", "CPI", "LOI / IR", "Progress", "Quotas", "Last Synced", "Status", ""].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
-            rows={d.list.map((s) => {
+          <Rows heads={["Survey", "Market", "CPI", "LOI / IR", "Progress", "Quotas", "Last Synced", "Status", ""]} empty="No partner surveys yet. Run a sync.">
+            {d.list.map((s) => {
               const done = s.target != null && s.remaining != null ? s.target - s.remaining : null, pct = done != null && s.target ? Math.round((done / s.target) * 100) : null;
               const closedQ = s.quotas.filter((q) => !q.open).length;
               return (
@@ -90,8 +98,10 @@ export default async function PartnerInventory({ searchParams }: { searchParams:
                   <td className={td}><StatusBadge value={s.status === "live" ? "live" : "closed"} label={s.status === "live" ? "Live" : "Closed"} /></td>
                   <td className={td}><SurveyDetailButton s={s} /></td>
                 </tr>);
-            })} />
+            })}
+          </Rows>
         </div>
+        <Pagination {...d.pages.surveys} pageSize={PAGE_SIZES.surveys} searchParams={sp} entity="surveys" />
       </Card>
 
       {d.tests.length > 0 && <Card className="mb-4">
@@ -115,32 +125,34 @@ export default async function PartnerInventory({ searchParams }: { searchParams:
         <Card>
           <CardHeader title="Sync Runs" description="Each inventory pull: surveys fetched, added, updated and closed" icon={<Icon name="fas fa-history" />} />
           <div className="overflow-x-auto">
-            <PagedTable colSpan={5} entity="runs" pageSize={8} empty="No sync has run yet."
-              head={<thead><tr className="bg-[#f7f9fc]">{["Started", "Partner", "Result", "Changes", "Calls"].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
-              rows={d.syncRuns.map((r) => (
+            <Rows heads={["Started", "Partner", "Result", "Changes", "Calls"]} empty="No sync has run yet.">
+              {d.syncRuns.map((r) => (
                 <tr key={r.id}>
                   <td className={`${td} whitespace-nowrap`}>{when(r.startedAt)}<div className={sub}>{r.ms != null ? `${(r.ms / 1000).toFixed(1)} s` : ""} • {r.mode}</div></td>
                   <td className={td}>{r.integration}</td>
                   <td className={td}><StatusBadge value={OUTCOME[r.outcome] ?? r.outcome} label={r.outcome[0].toUpperCase() + r.outcome.slice(1)} />{r.error && <div className="mt-1 max-w-[220px] text-[11px] text-[#d9534f]">{r.error}</div>}</td>
                   <td className={`${td} whitespace-nowrap`}>{r.fetched} fetched<div className={sub}>+{r.created} new • {r.updated} updated • {r.closed} closed</div></td>
                   <td className={td}>{r.calls}</td>
-                </tr>))} />
+                </tr>))}
+            </Rows>
           </div>
+          <Pagination {...d.pages.runs} pageSize={PAGE_SIZES.runs} searchParams={sp} entity="runs" param="runs" />
         </Card>
         <Card>
           <CardHeader title="Status Postbacks" description="Outcomes partners send back for our respondents. Unsigned or wrongly signed ones are rejected." icon={<Icon name="fas fa-exchange-alt" />} />
           <div className="overflow-x-auto">
-            <PagedTable colSpan={5} entity="postbacks" pageSize={8} empty="No postbacks received yet."
-              head={<thead><tr className="bg-[#f7f9fc]">{["Received", "Respondent", "Outcome", "Revenue", "Signature"].map((c) => <th key={c} className={th}>{c}</th>)}</tr></thead>}
-              rows={d.postbacks.map((b) => (
+            <Rows heads={["Received", "Respondent", "Outcome", "Revenue", "Signature"]} empty="No postbacks received yet.">
+              {d.postbacks.map((b) => (
                 <tr key={b.id}>
                   <td className={`${td} whitespace-nowrap`}>{when(b.receivedAt)}<div className={sub}>{b.integration}</div></td>
                   <td className={td}>{b.pid ?? "—"}<div className={sub}>survey #{b.survey ?? "—"} • {b.token}</div></td>
                   <td className={td}><StatusBadge value={POSTBACK[b.status] ?? b.status} label={`${b.status.replace("_", " ")} (${b.partnerStatus})`} />{b.repeats > 0 && <div className={sub}>sent {b.repeats + 1} times</div>}</td>
                   <td className={td}>{money(b.revenue)}</td>
                   <td className={td}><span className={b.signature === "valid" ? "text-[#2a9d88]" : "text-[#e08a1e]"}>{b.signature === "valid" ? "Verified" : "Not checked"}</span></td>
-                </tr>))} />
+                </tr>))}
+            </Rows>
           </div>
+          <Pagination {...d.pages.postbacks} pageSize={PAGE_SIZES.postbacks} searchParams={sp} entity="postbacks" param="postbacks" />
         </Card>
       </div>
     </>

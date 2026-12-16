@@ -15,19 +15,21 @@ export function pageNumbers(page: number, pages: number): (number | "…")[] {
  * "Showing 1 to 10 of 42 clients" on the left, Bootstrap pagination with chevrons on the right.
  */
 export function Pagination({
-  page, pageSize, total, searchParams, entity = "entries", labels = "icons",
+  page, pageSize, total, searchParams, entity = "entries", labels = "icons", param = "page",
 }: {
   page: number; pageSize: number; total: number; searchParams: Record<string, string | undefined>;
   /** word after the total, e.g. "clients" (language.info in the PHP) */
   entity?: string;
   /** a few original tables use the words Previous / Next instead of chevrons */
   labels?: "icons" | "text";
+  /** URL parameter that holds the page, when one screen pages several tables */
+  param?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const href = (p: number) => {
     const sp = new URLSearchParams();
-    for (const [k, v] of Object.entries(searchParams)) if (v && k !== "page") sp.set(k, v);
-    if (p > 1) sp.set("page", String(p));
+    for (const [k, v] of Object.entries(searchParams)) if (v && k !== param) sp.set(k, v);
+    if (p > 1) sp.set(param, String(p));
     const q = sp.toString();
     return q ? `?${q}` : "?";
   };

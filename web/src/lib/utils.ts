@@ -52,6 +52,9 @@ export function nextCode(prefix: string, lastId: number | null | undefined, widt
   return `${prefix}-${String((lastId ?? 0) + 1).padStart(width, "0")}`;
 }
 
+/** an API path with its ids replaced (/getSurveyTargeting/4665209 → /getSurveyTargeting/{id}), so calls about different surveys count as one endpoint */
+export const routeOf = (p: string) => p.split("?")[0].replace(/\/(\d+|[A-Z]{2,4}-\d{3,}|[0-9a-f]{16,}|[0-9a-f-]{36})(?=\/|$)/gi, "/{id}");
+
 /** "Acme Corporation" → "AC", "Acme" → "AC" (the .summary-avatar tile) */
 export function initialsOf(name: string, fallback = "") {
   const parts = name.trim().split(/\s+/).filter(Boolean);

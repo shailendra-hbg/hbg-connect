@@ -8,6 +8,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import type { ChartData, ChartOptions } from "chart.js";
 import { ChartCanvas, ChartLegend, COMMON_OPTIONS } from "@/components/charts";
+import { DateRangeSelect } from "@/components/date-range-select";
 import { Select2 } from "@/components/ui/select2";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -35,9 +36,14 @@ export function DashboardFilterBar({ periods, partners, endpoints, exportRows }:
     if (value) sp.set(key, value); else sp.delete(key);
     router.push(`${pathname}?${sp.toString()}`, { scroll: false });
   };
+  const setPeriod = ({ range, from, to }: { range: string; from?: string; to?: string }) => {
+    const sp = new URLSearchParams(params.toString());
+    sp.set("period", range);
+    if (from && to) { sp.set("from", from); sp.set("to", to); } else { sp.delete("from"); sp.delete("to"); }
+    router.push(`${pathname}?${sp.toString()}`, { scroll: false });
+  };
   const all = (label: string, values: Opt[]) => [{ value: "", label }, ...values];
   const filters: [string, Opt[]][] = [
-    ["period", periods],
     ["partner", all("All Partners", partners.map((p) => ({ value: p, label: p })))],
     ["type", all("All Integration Types", [{ value: "demand", label: "Demand" }, { value: "supply", label: "Supply" }])],
     ["env", all("All Environments", [{ value: "production", label: "Production" }, { value: "sandbox", label: "Sandbox" }])],
@@ -61,9 +67,12 @@ export function DashboardFilterBar({ periods, partners, endpoints, exportRows }:
   return (
     <div className="mb-[10px] rounded-[6px] bg-white p-2 shadow-card">
       <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-[1_1_calc(50%-4px)] lg:min-w-[140px] lg:flex-[1_1_140px]">
+          <DateRangeSelect id="period" ariaLabel="Period" value={params.get("period") ?? "today"} from={params.get("from")} to={params.get("to")} options={periods} onChange={setPeriod} />
+        </div>
         {filters.map(([key, options]) => (
           <div key={key} className="min-w-0 flex-[1_1_calc(50%-4px)] lg:min-w-[140px] lg:flex-[1_1_140px]">
-            <Select2 name={key} options={options} defaultValue={params.get(key) ?? (key === "period" ? "today" : "")}
+            <Select2 name={key} options={options} defaultValue={params.get(key) ?? ""}
               onChange={(v) => set(key, v[0] ?? "")} key={`${key}-${params.get(key) ?? ""}`} />
           </div>
         ))}

@@ -44,7 +44,7 @@ export default async function Authentication({ searchParams }: { searchParams: P
             <div className="flex items-center gap-2 text-[16px] font-semibold text-primary">API Authentication &amp; Credential Management <StatusBadge value="live" label="Secure References" /></div>
             <p className="text-[11px] text-[#969daf]">Authentication Methods • Credential Lifecycle • Rotation • IP Whitelisting • Audit</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <ButtonLink href={`/integrations/authentication?${qs}`} variant="light" size="sm"><Icon name="fas fa-sync-alt" className="mr-1" />Refresh</ButtonLink>
             <ButtonLink href={`/api/export/authentication?${qs}`} variant="light" size="sm" prefetch={false}><Icon name="fas fa-download" className="mr-1" />Export</ButtonLink>
             {credEdit && <CredentialButton integrations={d.integrations} owners={d.owners} />}

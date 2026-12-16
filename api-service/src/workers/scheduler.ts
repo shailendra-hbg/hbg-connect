@@ -12,6 +12,7 @@ import { syncToluna } from "../adapters/toluna/sync.js";
 import { syncOpnion } from "../adapters/opnion/sync.js";
 import { syncInnovateMR } from "../adapters/innovatemr/sync.js";
 import { sendSupplierPostbacks } from "./supplier-postbacks.js";
+import { cleanApiLogs } from "./log-cleanup.js";
 
 type Job = { integrationCode: string; run: (queuedRunId?: number) => Promise<unknown> };
 export const JOBS: Record<string, Job> = { innovatemr: { integrationCode: INNOVATEMR_CODE, run: syncInnovateMR }, opnion: { integrationCode: OPNION_CODE, run: syncOpnion }, rfg: { integrationCode: RFG_CODE, run: syncRfg }, toluna: { integrationCode: TOLUNA_CODE, run: syncToluna } };
@@ -51,7 +52,10 @@ export async function startScheduler(log: FastifyBaseLogger) {
     catch (e) { log.error(e, "supplier postbacks failed"); }
     finally { sending = false; }
   };
+  const cleanLogs = () => cleanApiLogs().then((r) => { if (r.mock || r.real) log.info(r, "old API logs deleted"); }).catch((e) => log.error(e, "API log cleanup failed"));
+  cleanLogs();
   const timers: NodeJS.Timeout[] = [
+    setInterval(cleanLogs, 3_600_000),
     setInterval(() => pollQueue(log).catch((e) => log.error(e, "queue poll failed")), 30_000),
     setInterval(postbacks, 15_000),
   ];

@@ -1,7 +1,7 @@
 import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, apiLogs, integrations } from "@/db";
 import { percentile } from "@/lib/metrics";
-import { fmt } from "@/lib/utils";
+import { fmt, routeOf } from "@/lib/utils";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { AreaChartBox, LineChartBox } from "@/components/charts";
@@ -15,13 +15,20 @@ export async function UsagePanel({ integrationIds, showBreakdown }: { integratio
   const days = 14;
   const since = new Date(Date.now() - days * 86400000);
   const where = and(inArray(apiLogs.integrationId, integrationIds), gte(apiLogs.createdAt, since));
-  const [logs, byEndpoint, byInt] = await Promise.all([
+  const [logs, byPath, byInt] = await Promise.all([
     db.select({ createdAt: apiLogs.createdAt, statusCode: apiLogs.statusCode, latencyMs: apiLogs.latencyMs }).from(apiLogs).where(where),
     db.select({ endpoint: apiLogs.endpoint, method: apiLogs.method, n: count(), errors: sql<number>`sum(${apiLogs.statusCode} >= 400)`, avg: sql<number>`avg(${apiLogs.latencyMs})` })
-      .from(apiLogs).where(where).groupBy(apiLogs.endpoint, apiLogs.method).orderBy(sql`count(*) desc`),
+      .from(apiLogs).where(where).groupBy(apiLogs.endpoint, apiLogs.method),
     db.select({ name: integrations.name, n: count(), errors: sql<number>`sum(${apiLogs.statusCode} >= 400)`, avg: sql<number>`avg(${apiLogs.latencyMs})` })
       .from(apiLogs).innerJoin(integrations, eq(apiLogs.integrationId, integrations.id)).where(where).groupBy(integrations.name).orderBy(sql`count(*) desc`),
   ]);
+  const routes = new Map<string, { endpoint: string; method: string; n: number; errors: number; ms: number }>();
+  for (const p of byPath) {
+    const endpoint = routeOf(p.endpoint), k = `${p.method} ${endpoint}`, r = routes.get(k) ?? { endpoint, method: p.method, n: 0, errors: 0, ms: 0 };
+    r.n += p.n; r.errors += Number(p.errors); r.ms += Number(p.avg) * p.n;
+    routes.set(k, r);
+  }
+  const byEndpoint = [...routes.values()].map((r) => ({ ...r, avg: r.ms / r.n })).sort((a, b) => b.n - a.n);
   const buckets = new Map<string, { ok: number; err: number; lat: number[] }>();
   for (let i = days - 1; i >= 0; i--) buckets.set(new Date(Date.now() - i * 86400000).toISOString().slice(5, 10), { ok: 0, err: 0, lat: [] });
   for (const l of logs) {

@@ -74,6 +74,9 @@
   --breakpoint-xl: 75rem;   /* 1200px */
 }
 
+/* grid and card content may shrink, so wide tables scroll inside their card instead of stretching the page (phones) */
+@layer base { .grid > * { min-width: 0; } }
+
 body {
   background: #fff;
   color: var(--foreground);

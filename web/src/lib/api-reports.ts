@@ -66,7 +66,7 @@ export async function loadApiReports(sp: Sp = {}) {
 
   /* failures by type */
   const fails = mineCur.filter((l) => l.code >= 400), types = new Map<string, Log[]>();
-  for (const l of fails) { const t = failType(l.code, l.type); types.set(t, [...(types.get(t) ?? []), l]); }
+  for (const l of fails) { const t = failType(l.code, l.type), a = types.get(t); if (a) a.push(l); else types.set(t, [l]); }
   const top = <T,>(xs: T[], key: (x: T) => string) => { const m = new Map<string, number>(); xs.forEach((x) => m.set(key(x), (m.get(key(x)) ?? 0) + 1)); return [...m.entries()].sort((a, b) => b[1] - a[1])[0]; };
   const byType = [...types.entries()].map(([type, xs]) => {
     const ti = top(xs, (l) => String(l.id)), te = top(xs, (l) => `${l.method} ${l.endpoint}`), integ = all.find((i) => i.id === Number(ti[0]));

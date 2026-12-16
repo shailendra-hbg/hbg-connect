@@ -13,7 +13,7 @@ export function DetailTabs({ tabs }: { tabs: { key: string; label: string; count
   const [tab, setTab] = useState(tabs[0].key);
   return (
     <>
-      <div role="tablist" className="flex gap-1 border-b border-black/[.125] px-5">
+      <div role="tablist" className="scroll-thin flex gap-1 overflow-x-auto border-b border-black/[.125] px-5">
         {tabs.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
             className={cn("-mb-px whitespace-nowrap border-b-2 px-3 py-3 text-xs font-semibold transition-colors", tab === t.key ? "border-gold text-primary" : "border-transparent text-[#7b8497] hover:text-primary")}>
