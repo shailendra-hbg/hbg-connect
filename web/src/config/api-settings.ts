@@ -22,7 +22,7 @@ export const API_DEFAULTS: { key: string; label: string; def: string; type: "num
   { key: "api_max_delay_sec", label: "Longest wait between retries (seconds)", def: "3600", type: "number", min: 60, max: 86400 },
   { key: "api_rotate_days", label: "Rotate credentials every (days)", def: "180", type: "number", min: 30, max: 730 },
   { key: "api_warn_days", label: "Warn before expiry (days)", def: "30", type: "number", min: 1, max: 90 },
-  { key: "api_log_retention_days", label: "Keep API logs (days)", def: "90", type: "number", min: 30, max: 730 },
+  { key: "api_log_retention_days", label: "Keep API logs (days)", def: "30", type: "number", min: 30, max: 730 },
   { key: "api_signature", label: "Redirect signature", def: "HMAC-SHA256", type: "select", options: SIGNATURES.map((s) => [s, s]) },
   { key: "api_ip_required", label: "Production supply calls must come from an allowed IP", def: "1", type: "bool" },
   { key: "api_reject_unsigned", label: "Reject unsigned redirects and webhooks", def: "1", type: "bool" },

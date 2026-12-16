@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, lt, ne, sql, type SQL } from "drizzle-orm";
 import { db, alerts, apiLogs, clients, fieldMappings, integrations, suppliers, users, webhooks } from "@/db";
 import { CUSTOM, customRange } from "@/lib/date-range";
-import { percentile } from "@/lib/metrics";
+import { binPercentile, binTotal, groupBy } from "@/lib/histogram";
 
 /* Everything dashboard.php shows, computed from the live tables for the filter row. */
 
@@ -68,9 +68,25 @@ export async function dashboardData(f: DashboardFilters) {
 
   const logWhere = (from: Date, to: Date) => and(gte(apiLogs.createdAt, from), lt(apiLogs.createdAt, to), inArray(apiLogs.integrationId, ids), f.endpoint ? eq(apiLogs.endpoint, f.endpoint) : undefined);
 
-  const [logs, dailyRows, weeklyRows, hooks, maps, alertRows, recentHooks, partners, endpoints, longLat] = await Promise.all([
-    db.select({ integrationId: apiLogs.integrationId, endpoint: apiLogs.endpoint, statusCode: apiLogs.statusCode, latencyMs: apiLogs.latencyMs, errorType: apiLogs.errorType, createdAt: apiLogs.createdAt })
-      .from(apiLogs).where(logWhere(prevStart, end)).orderBy(desc(apiLogs.createdAt)),
+  const cut = start.getTime();
+  /* counted in SQL so a busy log table never has to be loaded row by row */
+  const scope = logWhere(start, end), before = logWhere(prevStart, start);
+  const total = sql<number>`count(*)`, errored = sql<number>`sum(${apiLogs.statusCode} >= 400)`;
+  const counts = { n: total, errors: errored, auth: sql<number>`sum(${apiLogs.statusCode} = 401)`, mapping: sql<number>`sum(${apiLogs.errorType} = 'Mapping Error')` };
+  /* created_at is stored as UTC; hours and days on the charts are server-local. shortcut: one fixed offset, revisit if the server's zone has DST */
+  const local = sql`${apiLogs.createdAt} + interval ${sql.raw(String(-new Date().getTimezoneOffset()))} minute`;
+  const hour = sql<number>`hour(${local})`, localDay = sql<string>`date_format(${local}, '%Y-%m-%d')`;
+  const cutUtc = start.toISOString().slice(0, 19).replace("T", " ");
+  const slot = sql<number>`least(5, floor(timestampdiff(second, ${cutUtc}, ${apiLogs.createdAt}) / ${Math.max(end.getTime() - cut, 1) / 6000}))`;
+
+  const [curStats, prevStats, curBins, prevBins, lastOkRows, errRows, recentLogs, dailyRows, weeklyRows, hooks, maps, alertRows, recentHooks, partners, endpoints, longLat] = await Promise.all([
+    db.select(counts).from(apiLogs).where(scope),
+    db.select(counts).from(apiLogs).where(before),
+    db.select({ integrationId: apiLogs.integrationId, h: hour, ms: apiLogs.latencyMs, n: total, errors: errored }).from(apiLogs).where(scope).groupBy(apiLogs.integrationId, sql`2`, apiLogs.latencyMs),
+    db.select({ ms: apiLogs.latencyMs, n: total }).from(apiLogs).where(before).groupBy(apiLogs.latencyMs),
+    db.select({ integrationId: apiLogs.integrationId, at: sql<Date>`max(${apiLogs.createdAt})`.mapWith(apiLogs.createdAt) }).from(apiLogs).where(and(scope, lt(apiLogs.statusCode, 400))).groupBy(apiLogs.integrationId),
+    db.select({ errorType: apiLogs.errorType, integrationId: apiLogs.integrationId, slot, n: total }).from(apiLogs).where(and(scope, ne(apiLogs.errorType, ""))).groupBy(apiLogs.errorType, apiLogs.integrationId, sql`3`),
+    db.select({ integrationId: apiLogs.integrationId, endpoint: apiLogs.endpoint, statusCode: apiLogs.statusCode, latencyMs: apiLogs.latencyMs, createdAt: apiLogs.createdAt }).from(apiLogs).where(scope).orderBy(desc(apiLogs.createdAt)).limit(6),
     db.select({ k: sql<string>`date(${apiLogs.createdAt})`, type: integrations.type, n: sql<number>`count(*)`, errors: sql<number>`sum(${apiLogs.statusCode} >= 400)` })
       .from(apiLogs).innerJoin(integrations, eq(apiLogs.integrationId, integrations.id))
       .where(logWhere(new Date(end.getTime() - 14 * 86400000), end)).groupBy(sql`1`, integrations.type),
@@ -86,21 +102,14 @@ export async function dashboardData(f: DashboardFilters) {
       .where(and(lt(webhooks.createdAt, end), inArray(webhooks.integrationId, ids))).orderBy(desc(webhooks.createdAt)).limit(6),
     db.selectDistinct({ name: partner }).from(integrations).leftJoin(clients, eq(integrations.clientId, clients.id)).leftJoin(suppliers, eq(integrations.supplierId, suppliers.id)).orderBy(partner),
     db.selectDistinct({ endpoint: apiLogs.endpoint }).from(apiLogs).orderBy(apiLogs.endpoint),
-    db.select({ createdAt: apiLogs.createdAt, latencyMs: apiLogs.latencyMs }).from(apiLogs).where(logWhere(new Date(end.getTime() - 12 * 7 * 86400000), end)),
+    db.select({ day: localDay, ms: apiLogs.latencyMs, n: total }).from(apiLogs).where(logWhere(new Date(end.getTime() - 12 * 7 * 86400000), end)).groupBy(sql`1`, apiLogs.latencyMs),
   ]);
 
-  const cut = start.getTime();
-  const cur = logs.filter((l) => l.createdAt.getTime() >= cut);
-  const prev = logs.filter((l) => l.createdAt.getTime() < cut);
-  const stats = (rs: typeof logs) => ({
-    total: rs.length,
-    errors: rs.filter((r) => r.statusCode >= 400).length,
-    auth: rs.filter((r) => r.statusCode === 401).length,
-    mapping: rs.filter((r) => r.errorType === "Mapping Error").length,
-    p50: percentile(rs.map((r) => r.latencyMs), 50),
-    p95: percentile(rs.map((r) => r.latencyMs), 95),
+  const byIntegration = groupBy(curBins, (b) => String(b.integrationId));
+  const stats = (s: (typeof curStats)[number], bins: { ms: number; n: number }[]) => ({
+    total: Number(s.n), errors: Number(s.errors ?? 0), auth: Number(s.auth ?? 0), mapping: Number(s.mapping ?? 0), p95: binPercentile(bins, 95),
   });
-  const c = stats(cur), p = stats(prev);
+  const c = stats(curStats[0], curBins), p = stats(prevStats[0], prevBins);
   const rate = (s: typeof c) => (s.total ? (s.errors / s.total) * 100 : 0);
 
   /* integration counts (live health) */
@@ -123,14 +132,13 @@ export async function dashboardData(f: DashboardFilters) {
   };
 
   /* charts: hourly (hour of day over the period), daily (14 days), weekly (12 weeks) */
-  const hours = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, "0")}:00`, demand: 0, supply: 0, errors: 0, lat: [] as number[] }));
-  for (const l of cur) {
-    const b = hours[l.createdAt.getHours()];
-    if (byId.get(l.integrationId)?.type === "supply") b.supply++; else b.demand++;
-    if (l.statusCode >= 400) b.errors++;
-    b.lat.push(l.latencyMs);
-  }
-  const hourly = hours.map((b) => ({ label: b.label, demand: b.demand, supply: b.supply, errorRate: b.demand + b.supply ? (b.errors / (b.demand + b.supply)) * 100 : 0, p50: percentile(b.lat, 50), p95: percentile(b.lat, 95) }));
+  const byHour = groupBy(curBins, (b) => String(b.h));
+  const hourly = Array.from({ length: 24 }, (_, h) => {
+    const bins = byHour.get(String(h)) ?? [];
+    const supply = binTotal(bins.filter((b) => byId.get(b.integrationId)?.type === "supply")), all = binTotal(bins);
+    const errors = bins.reduce((s, b) => s + Number(b.errors), 0);
+    return { label: `${String(h).padStart(2, "0")}:00`, demand: all - supply, supply, errorRate: all ? (errors / all) * 100 : 0, p50: binPercentile(bins, 50), p95: binPercentile(bins, 95) };
+  });
 
   const grouped = (rows: { k: string; type: string; n: number; errors: number }[], keys: string[], label: (k: string) => string) =>
     keys.map((k) => {
@@ -146,52 +154,48 @@ export async function dashboardData(f: DashboardFilters) {
   const weekly = grouped(weeklyRows, weekKeys, (k) => `W${k.slice(4)}`);
 
   /* latency percentiles per day / ISO week from the raw latencies */
-  const latencyBy = (bucket: (d: Date) => string, keys: string[], label: (k: string) => string, rows: { createdAt: Date; latencyMs: number }[]) => {
-    const m = new Map<string, number[]>();
-    for (const l of rows) { const k = bucket(l.createdAt), a = m.get(k); if (a) a.push(l.latencyMs); else m.set(k, [l.latencyMs]); }
-    return keys.map((k) => ({ label: label(k), p50: percentile(m.get(k) ?? [], 50), p95: percentile(m.get(k) ?? [], 95) }));
+  const latencyBy = (bucket: (day: string) => string, keys: string[], label: (k: string) => string) => {
+    const m = groupBy(longLat, (l) => bucket(l.day));
+    return keys.map((k) => ({ label: label(k), p50: binPercentile(m.get(k) ?? [], 50), p95: binPercentile(m.get(k) ?? [], 95) }));
   };
   const latency = {
     hourly: hourly.map(({ label, p50, p95 }) => ({ label, p50, p95 })),
-    daily: latencyBy((d) => d.toLocaleDateString("en-CA"), dayKeys, (k) => k.slice(5).replace("-", "/"), longLat),
-    weekly: latencyBy(isoWeek, weekKeys, (k) => `W${k.slice(4)}`, longLat),
+    daily: latencyBy((d) => d, dayKeys, (k) => k.slice(5).replace("-", "/")),
+    weekly: latencyBy((d) => isoWeek(new Date(`${d}T12:00:00`)), weekKeys, (k) => `W${k.slice(4)}`),
   };
 
   /* integration health table: worst first */
-  const health = active.map((i) => {
-    const mine = cur.filter((l) => l.integrationId === i.id);
-    const errs = mine.filter((l) => l.statusCode >= 400);
-    const lastOk = mine.find((l) => l.statusCode < 400);
+  const lastOkAt = new Map(lastOkRows.map((r) => [r.integrationId, r.at]));
+  const worst = active.map((i) => {
+    const bins = byIntegration.get(String(i.id)) ?? [], n = binTotal(bins), errors = bins.reduce((s, b) => s + Number(b.errors), 0);
+    const lastOk = lastOkAt.get(i.id);
     return {
       id: i.id, partner: i.partner ?? i.name, href: partnerHref(i), type: i.type, environment: i.environment, health: i.health,
-      successRate: mine.length ? ((mine.length - errs.length) / mine.length) * 100 : null,
-      p95: mine.length ? percentile(mine.map((l) => l.latencyMs), 95) : null,
-      lastSuccess: lastOk ? hhmm(lastOk.createdAt) : "-",
-      lastError: errs[0]?.errorType ?? "-",
+      successRate: n ? ((n - errors) / n) * 100 : null,
+      p95: n ? binPercentile(bins, 95) : null,
+      lastSuccess: lastOk ? hhmm(lastOk) : "-",
     };
   }).sort((a, b) => (a.successRate ?? 101) - (b.successRate ?? 101)).slice(0, 5);
+  const health = await Promise.all(worst.map(async (h) => {
+    const [err] = await db.select({ errorType: apiLogs.errorType }).from(apiLogs).where(and(scope, eq(apiLogs.integrationId, h.id), gte(apiLogs.statusCode, 400))).orderBy(desc(apiLogs.createdAt)).limit(1);
+    return { ...h, lastError: err?.errorType ?? "-" };
+  }));
 
   /* top errors with a 6-step trend across the period */
-  const errLogs = cur.filter((l) => l.errorType);
-  const span = Math.max(end.getTime() - cut, 1);
-  const errMap = new Map<string, { count: number; trend: number[]; by: Map<number, number> }>();
-  for (const l of errLogs) {
-    const e = errMap.get(l.errorType!) ?? { count: 0, trend: [0, 0, 0, 0, 0, 0], by: new Map() };
-    e.count++;
-    e.trend[Math.min(5, Math.floor(((l.createdAt.getTime() - cut) / span) * 6))]++;
-    e.by.set(l.integrationId, (e.by.get(l.integrationId) ?? 0) + 1);
-    errMap.set(l.errorType!, e);
-  }
-  const topErrors = [...errMap.entries()].map(([type, e]) => {
-    const topId = [...e.by.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-    return { type, count: e.count, share: errLogs.length ? (e.count / errLogs.length) * 100 : 0, trend: e.trend, topPartner: byId.get(topId!)?.partner ?? "-" };
+  const errTotal = binTotal(errRows);
+  const topErrors = [...groupBy(errRows, (r) => r.errorType!)].map(([type, rows]) => {
+    const trend = [0, 0, 0, 0, 0, 0];
+    for (const r of rows) trend[Number(r.slot)] += Number(r.n);
+    const top = [...groupBy(rows, (r) => String(r.integrationId))].map(([id, x]) => [Number(id), binTotal(x)]).sort((a, b) => b[1] - a[1])[0];
+    const count = binTotal(rows);
+    return { type, count, share: errTotal ? (count / errTotal) * 100 : 0, trend, topPartner: byId.get(top[0])?.partner ?? "-" };
   }).sort((a, b) => b.count - a.count).slice(0, 5);
 
   /* webhook / auth / mapping cards */
-  const total = hookCount(hooksCur);
+  const hookTotal = hookCount(hooksCur);
   const now = Date.now();
   const webhook = {
-    total, totalChange: change(total, hookCount(hooksPrev)),
+    total: hookTotal, totalChange: change(hookTotal, hookCount(hooksPrev)),
     delivered: hookCount(hooksCur, "delivered"), failed: hookCount(hooksCur, "failed"), pending: hookCount(hooksCur, "pending"),
   };
   const auth = {
@@ -215,7 +219,7 @@ export async function dashboardData(f: DashboardFilters) {
 
   /* recent activity: latest requests and webhook deliveries */
   const recent = [
-    ...cur.slice(0, 6).map((l) => ({ at: l.createdAt, event: "Request", integrationId: l.integrationId, endpoint: l.endpoint, ok: l.statusCode < 400, ms: l.latencyMs as number | null })),
+    ...recentLogs.map((l) => ({ at: l.createdAt, event: "Request", integrationId: l.integrationId, endpoint: l.endpoint, ok: l.statusCode < 400, ms: l.latencyMs as number | null })),
     ...recentHooks.map((h) => ({ at: h.createdAt, event: "Webhook", integrationId: h.integrationId, endpoint: `/${h.event}`, ok: h.status === "delivered", ms: null })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 6)
     .map((r) => {

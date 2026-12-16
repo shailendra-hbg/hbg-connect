@@ -837,7 +837,7 @@ export const apiLogs = mysqlTable(
     correlationId: varchar("correlation_id", { length: 20 }), // traces one request across HBG and the partner
     createdAt: createdAt(),
   },
-  (t) => [index("apilog_created_idx").on(t.createdAt), index("apilog_int_idx").on(t.integrationId, t.createdAt)],
+  (t) => [index("apilog_created_idx").on(t.createdAt), index("apilog_int_idx").on(t.integrationId, t.createdAt, t.statusCode, t.latencyMs, t.errorType, t.endpoint, t.method)],
 );
 
 /* ----------------------------------------------------------- Routing */
